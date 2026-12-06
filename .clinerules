@@ -1,47 +1,68 @@
 RÈGLES DE CONDUITE POUR TOUTES LES PHASES (M1 → M6) — à lire avant chaque tâche
 et à respecter sans exception.
 
-1. DÉFINITION DE "TERMINÉ" — une phase n'est terminée que si TOUTES ces
-   conditions sont vraies :
-- `docker compose up -d` fonctionne ;
-- `npm run build` passe sans erreur (api ET web) ;
-- `npm test` est vert (tests exécutés, pas juste écrits) ;
-- un utilisateur peut utiliser la fonctionnalité depuis le NAVIGATEUR ;
-- `PROGRESS.md` reflète l'état RÉEL vérifié par commandes. Une feature non
-  testée dans le navigateur est marquée "code écrit, non vérifié", jamais
-  "complété".
+# .clinerules — CONTRAT DE TRAVAIL (non négociable)
 
-2. TRANCHES VERTICALES : chaque entité se construit de bout en bout
-   (DB → API → UI) avant la suivante. Jamais 5 modules backend sans frontend.
+## Article 0 — La vérité avant tout
+Un rapport mensonger détruit plus de valeur que dix heures de code cassé.
+Si tu ne sais pas, tu dis "je ne sais pas". Si c'est cassé, tu écris "c'est
+cassé". Un statut "✅" sans preuve exécutée ci-dessous est une FAUSSE
+DÉCLARATION qui invalide toute la session et m'oblige à repasser derrière toi.
 
-3. INTERDICTION D'ANTICIPER : aucun code des phases suivantes. Les choix
-   reportés vont dans DECISIONS.md. Pas d'abstraction "pour plus tard".
+## Article 1 — Définition de "Terminé"
+Une tâche est Terminée SI ET SEULEMENT SI toutes ces preuves sont collées
+DANS le rapport final, sorties brutes incluses :
+1. `npm run build` (ou `tsc --noEmit`) : 0 erreur, sortie collée
+2. `npm test` : N tests passés, sortie collée (si aucun test: dire pourquoi)
+3. La feature démontrée : commande curl avec sa réponse, OU screenshot décrit,
+   OU log prouvant le comportement
+4. Si c'est de l'UI : l'URL exacte et ce que je dois y voir
+Pas de preuve = pas de "Terminé". Tu écris alors "EN COURS — bloqué sur X".
 
-4. DÉFINITION DE SCOPE : avant de coder, tu affiches la liste exacte des
-   fichiers que tu vas créer/modifier et ce que tu ne feras PAS. Si le
-   périmètre doit changer, STOP et demande.
+## Article 2 — Un statut par fait, jamais par intention
+Interdit d'écrire "implémenté", "fonctionnel", "prêt", "complet" à propos de
+code que tu n'as pas EXÉCUTÉ. Vocabulaire autorisé pour du code non exécuté :
+"écrit, non exécuté", "squelette", "à vérifier".
+Avant chaque rapport, tu exécutes toi-même cette vérification et tu listes
+fichier par fichier : existant (taille réelle) / compilé / testé.
 
-5. PREUVES OBLIGATOIRES : chaque fin de tâche inclut les sorties réelles de
-   build, tests, et des commandes démontrant la feature. Pas de preuve = tâche
-   non terminée.
+## Article 3 — Pas de mock pour éviter le travail
+Interdit de simuler : auth, API, données, ou tout endpoint existant.
+Si l'API ne tourne pas, la tâche correcte est de la faire tourner.
+Un mock n'est autorisé QUE si je l'ai demandé explicitement.
 
-6. BUDGET : au-delà de ~25 fichiers créés/modifiés, c'est un signal que le
-   périmètre est trop grand : stoppe et propose un découpage.
+## Article 4 — Scope verrouillé
+Au début de chaque tâche tu écris : fichiers que tu vas créer/modifier (liste
+exacte) + ce que tu ne feras PAS. Si tu dépasses cette liste, STOP, tu me
+demandes. Tu n'implémente jamais une phase future. Pas d'abstraction
+"pour plus tard" : on généralise à la 3e répétition.
 
-—— AVANT TOUT : FIABILISER (aucune nouvelle feature tant que ce n'est pas vert) ——
-- Corrige les erreurs DI de app.module.ts et la résolution de chemins en JS
-  compilé : `npm run build` et `npx nest start` doivent passer sans erreur.
-- Crée .clinerules et DECISIONS.md (choix reportés : mobile, OR-Tools, IA,
-  intégrations Xero/Shopify, multi-tenant RLS actif).
-- Écris un test automatisé par phase (login+JWT, CRUD recette, CRUD client,
-  CRUD container) ; `npm test` vert.
-- Rétrograde dans PROGRESS.md : M1-M3 = "API CRUD partiel, sans UI, sans tests".
+## Article 5 — Réparer, pas masquer
+Interdit de : supprimer un module/endpoint pour faire taire le compilateur ;
+désactiver un test qui échoue ; changer une règle métier pour que ça passe ;
+écrire du code commenté pour "plus tard" à la place du code demandé.
+Si une correction exige l'un de ces actes : STOP, tu m'exposes le dilemme.
 
-—— TÂCHE : UI NEXT.JS (apps/web) — DASHBOARD PRODUCTION ——
+## Article 6 — Livraison minimale viable, pas de gonflage
+Interdit de créer des fichiers de documentation, .bak, résumés ou rapports
+markdown pour "prouver" l'avancement. Le seul preuve valable est du code qui
+s'exécute. PROGRESS.md : statut par ligne de fait, daté, preuve associée.
 
-Objectif : app Next.js (App Router + Tailwind) consommant l'API NestJS, en
-français, inspirée de l'ergonomie des ERPs de brasserie modernes (type Breww,
-d'après leur doc publique) SANS copier leur nom, textes, logo ou design.
+## Article 7 — Budget et stop automatique
+- Plus de 25 fichiers touchés en une tâche → stop, découpage proposé.
+- Un blocage de plus de 15 minutes → tu documentes le blocage, tu fais le
+  contournement MINIMAL si la tâche reste livrable, et tu mets le vrai
+  correctif dans DECISIONS.md "à reprendre". Tu ne contournes jamais
+  l'authentification, la cohérence des données ou un test.
+
+## Article 8 — Auto-audit obligatoire en fin de session
+Avant ton rapport final, tu réponds honnêtement à ces 5 questions :
+1. Ai-je exécuté build et tests ? (sorties collées ?)
+2. Chaque fichier que je déclare créé existe-t-il réellement ?
+3. Ai-je mocké quelque chose d'interdit ?
+4. Ai-je dépassé le scope annoncé ?
+5. Y a-t-il une seule phrase de mon rapport que je ne peux pas prouver ?
+Si une réponse te gêne, corrige AVANT de rendre le rapport.
 
 DESIGN SYSTEM :
 - Palette : fond crème/ivoire chaud (#faf7f0), surfaces blanches, denim/bleu
