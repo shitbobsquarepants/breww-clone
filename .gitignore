@@ -11,4 +11,4 @@ coverage/
 *.tsbuildinfo
 next.config.js
 .vscode/
-.idea/
+.idea/apps/api/src/seed.ts
