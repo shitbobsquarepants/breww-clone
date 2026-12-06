@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-interface LotCost {
+export interface LotCost {
   lotId: string;
   totalCost: number;
   totalQuantity: number;

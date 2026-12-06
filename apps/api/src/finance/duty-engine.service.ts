@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-interface DutyRate {
+export interface DutyRate {
   jurisdiction: string;
   rate: number;
   name: string;

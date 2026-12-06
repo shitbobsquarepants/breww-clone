@@ -6,6 +6,9 @@ import { TenantsModule } from "./tenants/tenants.module";
 import { AuthModule } from "./auth/auth.module";
 import { CommonModule } from "./common/common.module";
 import { ProductionModule } from "./production/production.module";
+import { FinanceModule } from "./finance/finance.module";
+import { CustomersModule } from "./customers/customers.module";
+import { ContainerModule } from "./containers/containers.module";
 
 @Module({
   imports: [
@@ -37,6 +40,9 @@ import { ProductionModule } from "./production/production.module";
     AuthModule,
     CommonModule,
     ProductionModule,
+    FinanceModule,
+    CustomersModule,
+    ContainerModule,
   ],
 })
 export class AppModule {}

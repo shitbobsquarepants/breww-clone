@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-interface TaxRate {
+export interface TaxRate {
   jurisdiction: string;
   rate: number;
   name: string;
