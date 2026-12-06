@@ -1,0 +1,127 @@
+RÈGLES DE CONDUITE POUR TOUTES LES PHASES (M1 → M6) — à lire avant chaque tâche
+et à respecter sans exception.
+
+1. DÉFINITION DE "TERMINÉ" — une phase n'est terminée que si TOUTES ces
+   conditions sont vraies :
+- `docker compose up -d` fonctionne ;
+- `npm run build` passe sans erreur (api ET web) ;
+- `npm test` est vert (tests exécutés, pas juste écrits) ;
+- un utilisateur peut utiliser la fonctionnalité depuis le NAVIGATEUR ;
+- `PROGRESS.md` reflète l'état RÉEL vérifié par commandes. Une feature non
+  testée dans le navigateur est marquée "code écrit, non vérifié", jamais
+  "complété".
+
+2. TRANCHES VERTICALES : chaque entité se construit de bout en bout
+   (DB → API → UI) avant la suivante. Jamais 5 modules backend sans frontend.
+
+3. INTERDICTION D'ANTICIPER : aucun code des phases suivantes. Les choix
+   reportés vont dans DECISIONS.md. Pas d'abstraction "pour plus tard".
+
+4. DÉFINITION DE SCOPE : avant de coder, tu affiches la liste exacte des
+   fichiers que tu vas créer/modifier et ce que tu ne feras PAS. Si le
+   périmètre doit changer, STOP et demande.
+
+5. PREUVES OBLIGATOIRES : chaque fin de tâche inclut les sorties réelles de
+   build, tests, et des commandes démontrant la feature. Pas de preuve = tâche
+   non terminée.
+
+6. BUDGET : au-delà de ~25 fichiers créés/modifiés, c'est un signal que le
+   périmètre est trop grand : stoppe et propose un découpage.
+
+—— AVANT TOUT : FIABILISER (aucune nouvelle feature tant que ce n'est pas vert) ——
+- Corrige les erreurs DI de app.module.ts et la résolution de chemins en JS
+  compilé : `npm run build` et `npx nest start` doivent passer sans erreur.
+- Crée .clinerules et DECISIONS.md (choix reportés : mobile, OR-Tools, IA,
+  intégrations Xero/Shopify, multi-tenant RLS actif).
+- Écris un test automatisé par phase (login+JWT, CRUD recette, CRUD client,
+  CRUD container) ; `npm test` vert.
+- Rétrograde dans PROGRESS.md : M1-M3 = "API CRUD partiel, sans UI, sans tests".
+
+—— TÂCHE : UI NEXT.JS (apps/web) — DASHBOARD PRODUCTION ——
+
+Objectif : app Next.js (App Router + Tailwind) consommant l'API NestJS, en
+français, inspirée de l'ergonomie des ERPs de brasserie modernes (type Breww,
+d'après leur doc publique) SANS copier leur nom, textes, logo ou design.
+
+DESIGN SYSTEM :
+- Palette : fond crème/ivoire chaud (#faf7f0), surfaces blanches, denim/bleu
+  profond (#2c4a6e) en primaire/navigation, accent bleu vif pour liens/actions.
+  Statuts pleine couleur : rouge #c0392b (en retard/alerte), bleu (en cours),
+  ambre #d08a14 (à faire aujourd'hui), vert #4a7c3f (fait/ok), gris neutre (N/A).
+- Dark mode : bascule manuelle + prefers-color-scheme, fond sombre chaud,
+  denim éclairci.
+- Typo : Inter ou équivalent, 14-15px, titres 20px.
+- Style : cartes arrondies (10-12px), ombres légères, beaucoup d'air,
+  badges de statut en pilule PLEINE couleur (pas juste bordure).
+- Copy : français, direct et concret, statuts en mots ("En retard",
+  "3 relevés attendus aujourd'hui", "Libre le 12/12"), jamais de codes.
+- Navigation : sidebar gauche (Production, Stock, Ventes, Livraisons,
+  Finance, Dashboard — modules vides affichent "À venir"), onglets
+  contextuels en haut de chaque dashboard, sélecteur de site.
+- Les permissions pilotent l'AFFICHAGE des boutons, pas seulement l'accès.
+
+ÉCRANS DE CETTE TÂCHE (tranche verticale unique) :
+
+A. Auth : /login (email+mot de passe, puis 2FA TOTP), session JWT, redirection.
+
+B. Dashboard /production à 5 onglets (comme le modèle Breww) :
+  1. "Vue d'ensemble" : cuves groupées (systèmes de brassage, cuves primaires,
+     secondaires), clic sur une cuve → panneau latéral avec données clés
+     (brassin en cours, volume, % remplissage, statut, prochaine libération) ;
+     liste des brassins en cours à côté, avec LA PROCHAINE ÉTAPE de chaque
+     brassin affichée (déduite des actions cochées de la brew sheet).
+  2. "Brassins" : liste des brassins en cours avec snapshots (jour de
+     fermentation, dernière SG, volume, cuve), filtres par statut,
+     statuts : Planifié → Brassage → Fermentation → Conditionné → Archivé.
+  3. "Relevés" : une TUILE par cuve remplie d'un brassin en cours — nom cuve,
+     nom brassin, planning en langage naturel, coches par relevé fait/
+     manquant, ligne "Encore nécessaire", badge de statut parmi :
+     En retard (rouge) / En cours (bleu) / À faire (ambre) / Fait (vert) /
+     Pas dû (gris). Bouton "Saisir le relevé" → formulaire (date/heure, SG,
+     pH, temp, pression, adjonctions, dry hop, diacétyle OK) → historique
+     des relevés du brassin + mini courbe de SG en SVG.
+  4. "Conditionnements" : conditionnements prévus aujourd'hui/demain avec
+     statut d'approbation (Approuvé vert / En attente ambre / N/A gris).
+  5. "Alertes" : badge compteur rouge sur l'onglet ; tableau des relevés hors
+     seuil (brassin, étape, variable, valeur mesurée vs cible, écart), lien
+     vers le brassin.
+
+C. Recettes (/production/recipes) : liste (tableau dense + bouton primaire
+   denim "Nouvelle recette"), édition versionnée par ÉTAPES (Mash, Boil,
+   Collection… chaque étape contenant ses actions : additions d'ingrédients,
+   contrôles, relevés, températures, instructions) + cibles DI/DF/IBU/ABV,
+   ajustement automatique des houblons selon l'alpha acide du lot,
+   duplication de recette, suppression OU marquage "obsolète" si utilisée.
+
+D. Brew sheet (détail brassin, onglet "Brassage") : reprend les étapes de la
+   recette en onglets, bascule "Étapes post-brassage" (Fermentation, Garde),
+   ligne d'action "Ajouter" par ingrédient (consomme le stock, avec
+   allocation auto au démarrage du brassin ou ajout manuel), case
+   "Terminé" par action, avertissement "Marqué comme terminé sans utiliser
+   de stock" si on coche sans consommation, bouton "Terminer toutes les
+   actions" par étape (liste par type avec compteurs, décochable),
+   comparaison cible vs réel colorée pour chaque relevé.
+
+E. Planning des cuves : à la création du brassin, choix des cuves
+   (fermenteur(s) puis cuve de garde), support multi-cuve si volume > capacité ;
+   vue Gantt 6 semaines (bandes fermentation bleu, garde denim foncé,
+   ligne "aujourd'hui" ambre, conflits surlignés rouge avec message français) ;
+   support des TURNS : un brassin peut être brassé en plusieurs tours
+   (Turn 1, Turn 2…) affichés dans la brew sheet.
+
+F. Cartes de relevé par cuve réutilisées dans "Vue d'ensemble" et "Relevés"
+   (même composant).
+
+LIVRABLES — URLS DE VÉRIFICATION :
+  http://localhost:3000/login         → connexion (identifiants de seed)
+  http://localhost:3000/production    → dashboard à onglets
+  http://localhost:3000/production/recipes → recettes
+CORS pour localhost:3000, API sur http://localhost:3001/api/v1.
+Identifiants du tenant de seed (email + mot de passe + code 2FA de démo).
+Commandes exactes pour démarrer depuis zéro (docker compose + api + web).
+Sorties réelles de build + tests. Responsive, accessible (focus visible,
+labels), aucune donnée en dur côté client — tout vient de l'API.
+Si un endpoint manque, crée-le côté API dans le même périmètre et
+documente-le. Ne touche à aucun autre module (pas de stock, ventes,
+containers) : la tranche suivante sera l'écran Stock.
+Breww UI — Référence détaillée pour le clone

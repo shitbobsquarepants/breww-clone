@@ -1,0 +1,106 @@
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ProductionService } from './production.service';
+import { AuthGuard } from '../common/guards/auth.guard';
+import { Tenant } from '../common/decorators/tenant.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import { TenantRole } from '@breww/shared';
+
+@Controller('production')
+@UseGuards(AuthGuard)
+export class ProductionController {
+  constructor(private productionService: ProductionService) {}
+
+  // --- Recipes ---
+  @Post('recipes')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async createRecipe(@Tenant() tenantId: string, @Body() data: any) {
+    return this.productionService.createRecipe(tenantId, data);
+  }
+
+  @Get('recipes')
+  async getRecipes(@Tenant() tenantId: string) {
+    return this.productionService.getRecipes(tenantId);
+  }
+
+  @Get('recipes/:id')
+  async getRecipe(@Param('id') id: string, @Tenant() tenantId: string) {
+    return this.productionService.getRecipe(id, tenantId);
+  }
+
+  @Post('recipes/:id/versions')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async createVersion(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body() data: any,
+    @Body('createdBy') createdBy: string,
+  ) {
+    return this.productionService.createRecipeVersion(tenantId, id, data, createdBy);
+  }
+
+  // --- Batches ---
+  @Post('batches')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async createBatch(@Tenant() tenantId: string, @Body() data: any) {
+    return this.productionService.createBatch(tenantId, data);
+  }
+
+  @Get('batches')
+  async getBatches(
+    @Tenant() tenantId: string,
+    @Query('status') status?: string,
+  ) {
+    return this.productionService.getBatches(tenantId, status);
+  }
+
+  @Get('batches/:id')
+  async getBatch(@Param('id') id: string, @Tenant() tenantId: string) {
+    return this.productionService.getBatch(id, tenantId);
+  }
+
+  @Post('batches/:id/start')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async startBatch(@Param('id') id: string, @Tenant() tenantId: string) {
+    return this.productionService.startBatch(id, tenantId);
+  }
+
+  @Post('batches/:id/readings')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async addReading(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body() reading: any,
+  ) {
+    return this.productionService.addReading(id, tenantId, reading);
+  }
+
+  @Post('batches/:id/package')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async packageBatch(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body() data: any,
+  ) {
+    return this.productionService.packageBatch(id, tenantId, data);
+  }
+
+  // --- Vessels ---
+  @Get('vessels')
+  async getVessels(@Tenant() tenantId: string, @Query('date') date?: string) {
+    return this.productionService.getVessels(tenantId);
+  }
+
+  @Post('vessels')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async createVessel(@Tenant() tenantId: string, @Body() data: any) {
+    return this.productionService.createVessel(tenantId, data);
+  }
+}

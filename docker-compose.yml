@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: breww-db
+    environment:
+      POSTGRES_USER: breww
+      POSTGRES_PASSWORD: breww_dev_password
+      POSTGRES_DB: breww
+    ports:
+      - "5432:5432"
+    volumes:
+      - breww_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U breww -d breww"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: breww-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - breww_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  breww_postgres_data:
+  breww_redis_data:
