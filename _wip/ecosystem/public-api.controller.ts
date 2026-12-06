@@ -1,3 +1,4 @@
+import { Param } from "@nestjs/common";
 import { Controller, Get, Post, Body } from '@nestjs/common';
 import { IntegrationsService } from './ecosystem.service';
 import { AuthenticationService } from '../auth/auth.service';

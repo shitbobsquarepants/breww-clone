@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { Controller, Post, Body } from '@nestjs/common';
 import { IntegrationsService } from './ecosystem.service';
 
@@ -11,6 +12,7 @@ interface WebhookPayload {
 
 @Controller('webhooks')
 export class WebhooksController {
+  private readonly logger = new Logger(WebhooksController.name);
   constructor(private readonly integrationsService: IntegrationsService) {}
 
   @Post()

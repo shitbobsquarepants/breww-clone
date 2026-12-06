@@ -1,3 +1,4 @@
+import { Param } from "@nestjs/common";
 import { Controller, Get, Post, Body, Query } from '@nestjs/common';
 import { IntelligenceService } from './intelligence.service';
 

@@ -87,7 +87,7 @@ export class TaxEngineService {
       this.logger.warn(`Cannot calculate VAT: rate not found for ${countryCode}/${category}`);
       return 0;
     }
-    const vatAmount = Math.round(amount * rate * 100) / 100; // Round to 2 decimal places
+    const vatAmount = Math.round(amount * Number(rate) * 100) / 100; // Round to 2 decimal places
     this.logger.debug(`VAT calculation: amount=${amount}, rate=${rate.rate}, vat=${vatAmount}`);
     return vatAmount;
   }

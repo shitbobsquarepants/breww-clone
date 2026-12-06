@@ -24,7 +24,7 @@ export class DutyEngineService {
     ['standard', {
       jurisdiction: 'France',
       rate: 0.146, // €14.6 per hectoliter
-      name: 'Droit d'accise Standard',
+      name: "Droit d'accise Standard",
       category: 'consumption',
     }],
     // EU duty rates
@@ -34,8 +34,6 @@ export class DutyEngineService {
       name: 'EU Alcohol Duty',
       category: 'alcohol'
     }]
-  ]);
-    }],
   ]);
 
   /**
