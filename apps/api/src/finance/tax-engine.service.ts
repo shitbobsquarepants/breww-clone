@@ -54,16 +54,12 @@ export class TaxEngineService {
    * @returns Tax rate or null if not found
    */
   getVatRate(countryCode: string, category: 'standard' | 'reduced' | 'super-reduced' | 'zero' = 'standard'): TaxRate | null {
-    // First check French specific rates
-    const frenchRate = this.frenchVatRates.get(category);
-    if (frenchRate) {
-      return frenchRate;
-    }
-
-    // Then check EU rates
-    const euRate = this.euVatRates.get(countryCode);
-    if (euRate) {
-      return euRate;
+    if (countryCode === "FR") {
+      const fr = this.frenchVatRates.get(category);
+      if (fr) return fr;
+    } else if (category === "standard") {
+      const eu = this.euVatRates.get(countryCode);
+      if (eu) return eu;
     }
 
     this.logger.warn(`VAT rate not found for country=${countryCode}, category=${category}`);
@@ -87,7 +83,7 @@ export class TaxEngineService {
       this.logger.warn(`Cannot calculate VAT: rate not found for ${countryCode}/${category}`);
       return 0;
     }
-    const vatAmount = Math.round(amount * Number(rate) * 100) / 100; // Round to 2 decimal places
+    const vatAmount = Math.round(amount * rate.rate * 100) / 100; // Round to 2 decimal places
     this.logger.debug(`VAT calculation: amount=${amount}, rate=${rate.rate}, vat=${vatAmount}`);
     return vatAmount;
   }
