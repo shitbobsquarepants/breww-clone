@@ -17,8 +17,12 @@ describe('DutyEngineService', () => {
     expect(rates.has('standard')).toBe(true);
   });
 
-  it('finds a duty rate for France', () => {
-    const rate = service.getDutyRate('France', 'consumption');
+  it("selects regime", () => {
+    expect(service.getDutyRate("France")?.rate).toBe(0.146);
+    expect(service.getDutyRate("France", "small-producer")?.rate).toBe(0.054);
+  });
+  it("finds a duty rate for France", () => {
+    const rate = service.getDutyRate('France');
     expect(rate).not.toBeNull();
     expect(rate?.jurisdiction).toBe('France');
   });

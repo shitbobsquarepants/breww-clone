@@ -44,13 +44,15 @@ export class DutyEngineService {
    */
   getDutyRate(
     jurisdiction: string,
+    regime: 'standard' | 'small-producer' = 'standard',
     category: 'alcohol' | 'consumption' | 'production' = 'consumption',
   ): DutyRate | null {
-    // Check French rates first
-    for (const [key, rate] of this.franceDutyRates.entries()) {
-      if (rate.jurisdiction === jurisdiction && category === 'consumption') {
-        this.logger.debug('French duty rate found: ' + key + ', rate=' + rate.rate);
-        return rate;
+    // French rates, selected by regime
+    if (jurisdiction === "France") {
+      const frRate = this.franceDutyRates.get(regime);
+      if (frRate) {
+        this.logger.debug("French duty rate found: " + regime + ", rate=" + frRate.rate);
+        return frRate;
       }
     }
 
@@ -61,7 +63,7 @@ export class DutyEngineService {
       return euRate;
     }
 
-    this.logger.warn('Duty rate not found for jurisdiction=' + jurisdiction + ', category=' + category);
+    this.logger.warn('Duty rate not found for jurisdiction=' + jurisdiction + ', regime=' + regime);
     return null;
   }
 
@@ -79,7 +81,7 @@ export class DutyEngineService {
     jurisdiction: string,
     category: 'alcohol' | 'consumption' = 'consumption',
   ): number {
-    const rate = this.getDutyRate(jurisdiction, category);
+    const rate = this.getDutyRate(jurisdiction, "standard", category);
     if (!rate) {
       this.logger.warn('Cannot calculate duty: rate not found for ' + jurisdiction);
       return 0;
