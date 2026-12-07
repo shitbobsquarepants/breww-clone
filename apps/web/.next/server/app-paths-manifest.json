@@ -1,6 +1,6 @@
 {
-  "/brew-sheet/page": "app/brew-sheet/page.js",
-  "/dashboard/page": "app/dashboard/page.js",
-  "/recipes/page": "app/recipes/page.js",
-  "/login/page": "app/login/page.js"
+  "/(app)/recipes/page": "app/(app)/recipes/page.js",
+  "/(app)/dashboard/page": "app/(app)/dashboard/page.js",
+  "/(app)/production/page": "app/(app)/production/page.js",
+  "/(app)/brew-sheet/page": "app/(app)/brew-sheet/page.js"
 }
