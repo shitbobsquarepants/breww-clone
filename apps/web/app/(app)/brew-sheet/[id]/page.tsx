@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Action, Stage, deviation, stagesOf, userId } from '@/lib/recipe';
+import { Action, Stage, computeCalc, deviation, stagesOf, userId } from '@/lib/recipe';
 
 const API = 'http://localhost:3001/api/v1';
 const DEV: Record<string, [string, string]> = { ok: ['Dans la cible', 'bg-[#4a7c3f]'], warn: ['Alerte', 'bg-[#d08a14]'], out: ['Hors spec', 'bg-[#c0392b]'] };
@@ -64,7 +64,12 @@ export default function BrewSheet() {
   if (!batch) return <main className="p-8">{error || 'Chargement…'}</main>;
 
   const readingOf = (aid: string) => [...(batch.readings ?? [])].reverse().find((r: any) => r.actionId === aid);
-  const isDone = (a: Action) => !!skipped[a.id] || (a.kind === 'reading' ? !!readingOf(a.id) : a.kind === 'note' ? !!notes[a.id] : !!done[a.id]);
+  const valueOfVar = (vid: string): number | undefined => {
+    for (const st of stages) for (const x of st.actions) if (x.kind === 'reading' && x.variableId === vid) { const r = readingOf(x.id); if (r) return Number(r.value); }
+    return undefined;
+  };
+  const calcValue = (a: Action) => computeCalc(a.calcId, valueOfVar);
+  const isDone = (a: Action) => !!skipped[a.id] || (a.kind === 'reading' ? !!readingOf(a.id) : a.kind === 'note' ? !!notes[a.id] : a.kind === 'calculation' ? calcValue(a) !== undefined : !!done[a.id]);
   const visible = stages.filter((s) => (post ? s.type !== 'brewing' : s.type === 'brewing'));
   const stage = visible.find((s) => s.id === stageId) ?? visible[0];
   const count = (s: Stage) => `${s.actions.filter(isDone).length}/${s.actions.length}`;
@@ -114,6 +119,7 @@ export default function BrewSheet() {
                       {a.kind === 'check' && a.label}
                       {a.kind === 'reading' && a.label}
                       {a.kind === 'note' && a.label}
+                      {a.kind === 'calculation' && `Calcul : ${a.label}`}
                       {!a.required && <span className="ml-2 text-xs text-gray-400">optionnel</span>}
                     </div>
 
@@ -129,6 +135,17 @@ export default function BrewSheet() {
                         )}
                       </div>
                     )}
+
+                    {a.kind === 'calculation' && (() => {
+                      const v = calcValue(a);
+                      const dv = v !== undefined ? deviation(a, v) : null;
+                      return (
+                        <div className="mt-1 text-sm">
+                          {v === undefined ? <span className="text-xs text-gray-400">En attente des relevés nécessaires</span> : <>Résultat : <b>{v} {a.unit}</b> {dv && <span className={`${DEV[dv][1]} text-white text-xs rounded-full px-2 py-0.5 ml-1`}>{DEV[dv][0]}</span>}</>}
+                          {a.target != null && <div className="text-xs text-gray-500">Cible : {a.target} {a.unit}</div>}
+                        </div>
+                      );
+                    })()}
 
                     {a.kind === 'note' && !skipped[a.id] && (
                       <div className="mt-2 flex gap-2">

@@ -35,6 +35,16 @@ export class ProductionController {
     return this.productionService.getRecipe(id, tenantId);
   }
 
+  @Post('recipes/:id/draft')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async saveRecipeDraft(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body('draft') draft?: unknown,
+  ) {
+    return this.productionService.saveRecipeDraft(tenantId, id, draft ?? null);
+  }
+
   @Post('recipes/:id/versions')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
   async createVersion(

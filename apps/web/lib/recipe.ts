@@ -1,35 +1,82 @@
-export type Kind = 'ingredient' | 'reading' | 'check' | 'note';
+export type Kind = 'ingredient' | 'reading' | 'calculation' | 'check' | 'note';
+export type Category = 'Grains' | 'Houblons' | 'Levures' | 'Autres';
 export type Action = {
   id: string; kind: Kind; label: string; required: boolean;
-  quantity?: number; unit?: string; minute?: number;
+  quantity?: number; unit?: string; minute?: number; timing?: 'start' | 'minute';
+  category?: Category; variableId?: string; calcId?: string;
   rtype?: 'density' | 'ph' | 'temperature' | 'custom';
-  target?: number; warn?: number; tol?: number;
+  target?: number; warn?: number; tol?: number; override?: boolean;
+  alerts?: boolean; ownTask?: boolean; notes?: string;
 };
 export type StageType = 'brewing' | 'fermenting' | 'post_fermentation';
-export type Stage = { id: string; name: string; type: StageType; actions: Action[] };
+export type Stage = { id: string; name: string; type: StageType; durationMin: number; repeatPerTurn: boolean; actions: Action[] };
+export type Details = { beer: string; batchSizeHl: number; wastageHl: number; efficiency: number };
 
-export const STAGE_TYPE_LABEL: Record<StageType, string> = {
-  brewing: 'Brassage', fermenting: 'Fermentation', post_fermentation: 'Post-fermentation',
-};
+export const STAGE_TYPE_LABEL: Record<StageType, string> = { brewing: 'Brassage', fermenting: 'Fermentation', post_fermentation: 'Post-fermentation' };
+export const STAGE_TYPES: { name: string; type: StageType; durationMin: number; repeatPerTurn: boolean }[] = [
+  { name: 'Empâtage', type: 'brewing', durationMin: 60, repeatPerTurn: true },
+  { name: 'Ébullition', type: 'brewing', durationMin: 60, repeatPerTurn: true },
+  { name: 'Collecte', type: 'brewing', durationMin: 30, repeatPerTurn: false },
+  { name: 'Fermentation', type: 'fermenting', durationMin: 14 * 1440, repeatPerTurn: false },
+  { name: 'Garde', type: 'post_fermentation', durationMin: 7 * 1440, repeatPerTurn: false },
+];
+
+export type InputVariable = { id: string; name: string; measure: string; unit: string; rtype: 'density' | 'ph' | 'temperature' | 'custom'; warn?: number; tol?: number };
+export const INPUT_VARIABLES: InputVariable[] = [
+  { id: 'mash_ph', name: "pH d'empâtage", measure: 'pH', unit: 'pH', rtype: 'ph', warn: 0.15, tol: 0.3 },
+  { id: 'mash_temp', name: "Température d'empâtage", measure: 'Température', unit: '°C', rtype: 'temperature', warn: 1, tol: 2 },
+  { id: 'preboil_vol', name: 'Volume pré-ébullition', measure: 'Volume', unit: 'L', rtype: 'custom' },
+  { id: 'postboil_vol', name: 'Volume post-ébullition', measure: 'Volume', unit: 'L', rtype: 'custom' },
+  { id: 'preboil_sg', name: 'Densité pré-ébullition', measure: 'Densité', unit: 'SG', rtype: 'density', warn: 0.002, tol: 0.005 },
+  { id: 'og', name: 'Densité initiale (OG)', measure: 'Densité', unit: 'SG', rtype: 'density', warn: 0.002, tol: 0.005 },
+  { id: 'fg', name: 'Densité finale (FG)', measure: 'Densité', unit: 'SG', rtype: 'density', warn: 0.002, tol: 0.005 },
+  { id: 'ferm_temp', name: 'Température de fermentation', measure: 'Température', unit: '°C', rtype: 'temperature', warn: 1, tol: 2 },
+  { id: 'ph', name: 'pH', measure: 'pH', unit: 'pH', rtype: 'ph', warn: 0.1, tol: 0.3 },
+];
+
+export type CalcVariable = { id: string; name: string; unit: string; inputs: string[]; fn: (v: number[]) => number };
+export const CALCS: CalcVariable[] = [
+  { id: 'evap', name: 'Évaporation %', unit: '%', inputs: ['preboil_vol', 'postboil_vol'], fn: (v) => ((v[0] - v[1]) / v[0]) * 100 },
+  { id: 'abv', name: 'ABV %', unit: '%', inputs: ['og', 'fg'], fn: (v) => (v[0] - v[1]) * 131.25 },
+  { id: 'atten', name: 'Atténuation apparente %', unit: '%', inputs: ['og', 'fg'], fn: (v) => ((v[0] - v[1]) / (v[0] - 1)) * 100 },
+];
+
+export function computeCalc(calcId: string | undefined, get: (varId: string) => number | undefined): number | undefined {
+  const c = CALCS.find((x) => x.id === calcId);
+  if (!c) return undefined;
+  const vals = c.inputs.map(get);
+  if (vals.some((v) => v === undefined)) return undefined;
+  const r = c.fn(vals as number[]);
+  return Number.isFinite(r) ? Math.round(r * 100) / 100 : undefined;
+}
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
-const DEFAULTS: [string, string, StageType][] = [
-  ['mash', 'Empâtage', 'brewing'], ['boil', 'Ébullition', 'brewing'], ['collect', 'Collecte', 'brewing'],
-  ['ferment', 'Fermentation', 'fermenting'], ['cellar', 'Garde', 'post_fermentation'],
-];
+export function fmtDuration(min: number): string {
+  if (min >= 1440) { const d = Math.round(min / 1440); return `${d} jour${d > 1 ? 's' : ''}`; }
+  const h = Math.round((min / 60) * 10) / 10;
+  return `${h} heure${h > 1 ? 's' : ''}`;
+}
+
+export const defaultDetails = (): Details => ({ beer: '', batchSizeHl: 10, wastageHl: 0, efficiency: 70 });
 
 export function stagesOf(recipe: any): Stage[] {
   const saved = recipe?.specifications?.stages;
-  if (Array.isArray(saved) && saved.length) return saved;
-  const stages: Stage[] = DEFAULTS.map(([id, name, type]) => ({ id, name, type, actions: [] }));
+  if (Array.isArray(saved) && saved.length) {
+    return saved.map((s: any) => ({ ...s, durationMin: s.durationMin ?? 60, repeatPerTurn: s.repeatPerTurn ?? false }));
+  }
+  const stages: Stage[] = STAGE_TYPES.slice(0, 4).map((t) => ({ id: uid(), ...t, actions: [] }));
   for (const i of recipe?.ingredients ?? []) {
     stages.find((s) => s.name === i.stage)?.actions.push({
-      id: i.materialId, kind: 'ingredient', label: i.materialName, quantity: i.quantity, unit: i.unit, minute: i.timing, required: true,
+      id: i.materialId, kind: 'ingredient', label: i.materialName, quantity: i.quantity, unit: i.unit, minute: i.timing, timing: 'start', category: 'Autres', required: true,
     });
   }
   return stages;
 }
+
+export const detailsOf = (recipe: any): Details => ({ ...defaultDetails(), ...(recipe?.specifications?.details ?? {}) });
+export const draftOf = (recipe: any): { details: Details; stages: Stage[] } =>
+  recipe?.specifications?.draft ?? { details: detailsOf(recipe), stages: stagesOf(recipe) };
 
 export function deviation(a: Action, v: number): 'ok' | 'warn' | 'out' | null {
   if (a.target == null) return null;
@@ -39,7 +86,12 @@ export function deviation(a: Action, v: number): 'ok' | 'warn' | 'out' | null {
   return 'ok';
 }
 
-export const UNIT_OF: Record<string, string> = { density: 'SG', ph: 'pH', temperature: '°C', custom: '' };
 export const userId = (): string => {
   try { return JSON.parse(atob((sessionStorage.getItem('token') || '').split('.')[1])).userId; } catch { return ''; }
 };
+
+export function ingredientsOf(stages: Stage[]) {
+  return stages.flatMap((s) => s.actions.filter((a) => a.kind === 'ingredient').map((a) => ({
+    materialId: a.id, materialName: a.label, quantity: a.quantity ?? 0, unit: a.unit ?? '', stage: s.name, timing: a.minute ?? 0,
+  })));
+}

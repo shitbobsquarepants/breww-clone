@@ -40,6 +40,15 @@ export class ProductionService {
     return recipe;
   }
 
+  async saveRecipeDraft(tenantId: string, id: string, draft: unknown) {
+    const recipe = await this.getRecipe(id, tenantId);
+    const spec = { ...(recipe.specifications || {}) } as Record<string, unknown>;
+    if (draft) spec.draft = draft;
+    else delete spec.draft;
+    recipe.specifications = spec;
+    return this.recipeRepo.save(recipe);
+  }
+
   async createRecipeVersion(tenantId: string, recipeId: string, data: any, createdBy: string) {
     const recipe = await this.getRecipe(recipeId, tenantId);
     const nextVersion = recipe.version + 1;
@@ -59,6 +68,7 @@ export class ProductionService {
     recipe.ingredients = data.ingredients ?? recipe.ingredients;
     recipe.specifications = data.specifications ?? recipe.specifications;
     recipe.customCalculations = data.customCalculations ?? recipe.customCalculations;
+    recipe.status = 'active';
     await this.recipeRepo.save(recipe);
 
     return saved;
