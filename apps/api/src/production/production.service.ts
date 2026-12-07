@@ -97,6 +97,28 @@ export class ProductionService {
     return this.batchRepo.save(batch);
   }
 
+  private async setVesselStatus(tenantId: string, vesselId: string | null | undefined, status: 'available' | 'occupied') {
+    if (!vesselId) return;
+    await this.vesselRepo.update({ id: vesselId, tenantId }, { status });
+  }
+
+  async fermentBatch(id: string, tenantId: string, vesselId?: string) {
+    const batch = await this.getBatch(id, tenantId);
+    if (batch.status !== 'brewing') {
+      throw new ConflictException('Batch must be brewing');
+    }
+    if (vesselId && vesselId !== batch.vesselId) {
+      const vessel = await this.vesselRepo.findOne({ where: { id: vesselId, tenantId } });
+      if (!vessel) throw new NotFoundException('Vessel not found');
+      if (vessel.status !== 'available') throw new ConflictException('Vessel is not available');
+      await this.setVesselStatus(tenantId, batch.vesselId, 'available');
+      await this.setVesselStatus(tenantId, vesselId, 'occupied');
+      batch.vesselId = vesselId;
+    }
+    batch.status = 'fermenting';
+    return this.batchRepo.save(batch);
+  }
+
   async addReading(id: string, tenantId: string, reading: any) {
     const batch = await this.getBatch(id, tenantId);
     batch.readings = [...(batch.readings || []), { ...reading, takenAt: new Date().toISOString() }];
@@ -110,6 +132,7 @@ export class ProductionService {
     }
     batch.status = 'packaged';
     batch.finishedAt = new Date();
+    await this.setVesselStatus(tenantId, batch.vesselId, 'available');
     return this.batchRepo.save(batch);
   }
 

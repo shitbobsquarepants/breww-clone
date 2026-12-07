@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 const API = 'http://localhost:3001/api/v1';
 
 type Vessel = { id: string; name: string; type: string; capacity: string; capacityUnit: string; status: string };
-type Batch = { id: string; name: string; status: string; plannedVolume: string | null; readings: any[] };
+type Batch = { id: string; name: string; status: string; plannedVolume: string | null; readings: any[]; vesselId: string | null };
 
 const TABS = ['Vue d\'ensemble', 'Brassins', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
 
@@ -66,6 +66,18 @@ export default function Production() {
     load();
   }
 
+  const [target, setTarget] = useState<Record<string, string>>({});
+  const freeFv = vessels.filter((v) => v.type === 'fermenter' && v.status === 'available');
+  const batchOf = (v: Vessel) => batches.find((b) => b.vesselId === v.id && b.status !== 'packaged' && b.status !== 'archived');
+
+  async function ferment(id: string) {
+    const vesselId = target[id] || freeFv[0]?.id;
+    if (!vesselId) { setError('Aucune cuve de fermentation libre'); return; }
+    const res = await fetch(`${API}/production/batches/${id}/ferment`, { method: 'POST', headers: headers(), body: JSON.stringify({ vesselId }) });
+    if (!res.ok) { setError(res.status === 409 ? 'Cuve indisponible ou brassin pas en brassage' : `Erreur ${res.status}`); return; }
+    setError(''); load();
+  }
+
   const shown = batches.filter((b) => filter === 'all' || b.status === filter);
 
   return (
@@ -100,6 +112,18 @@ export default function Production() {
                           className={`w-36 text-left rounded-xl border p-3 hover:shadow ${selected?.id === v.id ? 'ring-2 ring-denim' : ''}`}>
                           <div className="font-semibold">{v.name}</div>
                           <div className="text-xs text-gray-500 mb-2">{Number(v.capacity)} {v.capacityUnit}</div>
+                          {(() => {
+                            const b = batchOf(v);
+                            if (!b) return null;
+                            const pct = b.plannedVolume ? Math.min(100, Math.round((Number(b.plannedVolume) / Number(v.capacity)) * 100)) : null;
+                            return (
+                              <div className="text-xs mb-2">
+                                <div className="font-medium truncate">{b.name}</div>
+                                {pct != null && <div className="h-1.5 bg-gray-200 rounded mt-1"><div className="h-1.5 bg-[#d08a14] rounded" style={{ width: `${pct}%` }} /></div>}
+                                {pct != null && <div className="text-gray-500">{pct} % (volume prévu)</div>}
+                              </div>
+                            );
+                          })()}
                           <Pill cls={cls}>{label}</Pill>
                         </button>
                       );
@@ -125,6 +149,15 @@ export default function Production() {
                   <div>
                     <div className="font-medium">{b.name}</div>
                     <div className="text-xs text-gray-500">Prochaine étape : {next}</div>
+                    {b.status === 'brewing' && (
+                      <div className="flex gap-2 mt-2">
+                        <select className="border rounded p-1 text-xs" value={target[b.id] ?? freeFv[0]?.id ?? ''} onChange={(e) => setTarget({ ...target, [b.id]: e.target.value })}>
+                          {freeFv.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                          {freeFv.length === 0 && <option value="">Aucune cuve libre</option>}
+                        </select>
+                        <button onClick={() => ferment(b.id)} className="bg-denim text-white rounded px-2 py-1 text-xs">Passer en fermentation</button>
+                      </div>
+                    )}
                   </div>
                   <Pill cls={cls}>{label}</Pill>
                 </div>

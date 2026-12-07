@@ -121,6 +121,9 @@ export class Batch {
   @Column({ type: 'varchar', length: 50 })
   declare status: 'planned' | 'brewing' | 'fermenting' | 'packaging' | 'packaged' | 'archived';
 
+  @Column({ type: 'uuid', nullable: true })
+  declare vesselId: string | null;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   declare plannedVolume: number | null;
 

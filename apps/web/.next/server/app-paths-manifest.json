@@ -1,6 +1,5 @@
 {
-  "/(app)/recipes/page": "app/(app)/recipes/page.js",
-  "/(app)/dashboard/page": "app/(app)/dashboard/page.js",
   "/(app)/production/page": "app/(app)/production/page.js",
+  "/(app)/recipes/page": "app/(app)/recipes/page.js",
   "/(app)/brew-sheet/page": "app/(app)/brew-sheet/page.js"
 }
