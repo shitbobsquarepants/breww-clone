@@ -1,22 +1,18 @@
 import './globals.css';
+import type { ReactNode } from 'react';
 import { Inter } from 'next/font/google';
 
-const inter = Inter({ subsets: ['latinen'] });
+const inter = Inter({ subsets: ['latin'] });
 
 export const metadata = {
   title: 'Breww Clone',
   description: 'Brewery ERP Clone',
-  className: 'font-inter',
 };
 
-export default function Root({
-  children,
-}: React.Child) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="fr" className="bg-cream text-denim antialiased">
-      <body className="bg-cream text-denim antialiased">
-        {children}
-      </body>
+    <html lang="fr">
+      <body className={inter.className}>{children}</body>
     </html>
   );
 }
