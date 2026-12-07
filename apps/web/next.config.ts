@@ -1,5 +1,4 @@
 import type { NextConfig } from 'next';
-import rehypeMermaid from 'rehype-mermaid';
 
 const nextConfig: NextConfig = {
   experimental: {

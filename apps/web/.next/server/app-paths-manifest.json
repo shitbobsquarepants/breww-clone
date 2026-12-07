@@ -1,8 +1,8 @@
 {
-  "/(app)/recipes/page": "app/(app)/recipes/page.js",
-  "/(app)/brew-sheet/page": "app/(app)/brew-sheet/page.js",
-  "/(app)/brew-sheet/[id]/page": "app/(app)/brew-sheet/[id]/page.js",
-  "/(app)/recipes/[id]/page": "app/(app)/recipes/[id]/page.js",
   "/login/page": "app/login/page.js",
-  "/(app)/production/page": "app/(app)/production/page.js"
+  "/page": "app/page.js",
+  "/(app)/dashboard/page": "app/(app)/dashboard/page.js",
+  "/(app)/recipes/[id]/page": "app/(app)/recipes/[id]/page.js",
+  "/(app)/production/page": "app/(app)/production/page.js",
+  "/(app)/recipes/page": "app/(app)/recipes/page.js"
 }

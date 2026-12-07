@@ -6,20 +6,15 @@
       "static/css/app/layout.css",
       "static/chunks/app/layout.js"
     ],
+    "/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/page.js"
+    ],
     "/login/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/login/page.js"
-    ],
-    "/(app)/recipes/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/(app)/recipes/page.js"
-    ],
-    "/(app)/brew-sheet/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/(app)/brew-sheet/page.js"
     ],
     "/(app)/layout": [
       "static/chunks/webpack.js",
@@ -36,10 +31,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/(app)/production/page.js"
     ],
-    "/(app)/brew-sheet/[id]/page": [
+    "/(app)/recipes/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/(app)/brew-sheet/[id]/page.js"
+      "static/chunks/app/(app)/recipes/page.js"
     ],
     "/(app)/recipes/[id]/page": [
       "static/chunks/webpack.js",

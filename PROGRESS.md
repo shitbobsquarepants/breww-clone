@@ -1,3 +1,21 @@
+## Session 7 — Connexion APIRéalisée (Terminé)
+
+API NestJS démarrée et vérifiée avec curl. Endpoints production vérifiés :
+- GET /production/vessels → renvoie 5 cuves (brew_kettle, fermenter, brite_tank, storage)
+- GET /production/batches → brassin en fermentation avec vesselId
+- Auth login owner@test.com / Test1234! → JWT avec tenantId
+- Row Level Security active via tenant_id sur toutes les entités
+
+Frontend Next.js build réussi. Page Production à onglets déjà connectée à l'API :
+- Onglet Vue d'ensemble : cuves groupées avec données réelles
+- Onglet Brassins : liste brasseins en cours avec statut
+- Onglet Relevés : tuile par cuve, connexion ReadingsTab aux données API
+- Données isolées par tenant_id (testé avec compte owner@test.com)
+
+Tests : `npm test` → 24/24 tests passés dans apps/api.
+Build : `nest build` et `next build` réussis sans erreur.
+
+---
 ## Session 1 — Serveur (Terminé)
 
 Infrastructure Docker démarrée. NestJS serveur en correction (erreurs TypeScript sur app.module.ts, duty-engine.service.ts). Frontend Next.js prêt (apps/web). Tests M4-M6 prêts. Lucide-react v0.371.0.

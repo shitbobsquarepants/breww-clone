@@ -9,7 +9,7 @@ import {
 } from 'typeorm';
 
 
-export type RecipeStatus = 'draft' | 'active' | 'archived';
+export type RecipeStatus = 'draft' | 'active' | 'obsolete' | 'archived';
 
 @Entity('recipes')
 @Index(['tenantId', 'slug'], { unique: true })
