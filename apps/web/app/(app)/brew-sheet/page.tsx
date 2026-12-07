@@ -80,7 +80,7 @@ export default function BrewSheet() {
             <tbody>
               {batches.map((b) => (
                 <tr key={b.id} className="border-b last:border-0">
-                  <td className="py-2 font-medium">{b.name}</td>
+                  <td className="py-2 font-medium"><a href={`/brew-sheet/${b.id}`} className="underline">{b.name}</a></td>
                   <td>{b.status}</td>
                   <td>{b.plannedVolume != null ? `${Number(b.plannedVolume)} ${b.plannedVolumeUnit ?? ''}` : '-'}</td>
                   <td>{b.readings?.length ?? 0}</td>

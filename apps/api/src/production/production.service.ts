@@ -97,6 +97,15 @@ export class ProductionService {
     return this.batchRepo.save(batch);
   }
 
+  async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>) {
+    const ALLOWED_SHEET_KEYS = ['stages', 'done', 'skipped', 'notes'];
+    const batch = await this.getBatch(id, tenantId);
+    const clean: Record<string, unknown> = {};
+    for (const k of ALLOWED_SHEET_KEYS) if (k in patch) clean[k] = patch[k];
+    batch.brewSheet = { ...(batch.brewSheet || {}), ...clean };
+    return this.batchRepo.save(batch);
+  }
+
   private async setVesselStatus(tenantId: string, vesselId: string | null | undefined, status: 'available' | 'occupied') {
     if (!vesselId) return;
     await this.vesselRepo.update({ id: vesselId, tenantId }, { status });

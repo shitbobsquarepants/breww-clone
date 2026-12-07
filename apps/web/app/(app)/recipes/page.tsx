@@ -62,7 +62,7 @@ export default function Recipes() {
             <tbody>
               {recipes.map((r) => (
                 <tr key={r.id} className="border-b last:border-0">
-                  <td className="py-2 font-medium">{r.name}</td><td>{r.status}</td><td>v{r.version}</td>
+                  <td className="py-2 font-medium"><a href={`/recipes/${r.id}`} className="underline">{r.name}</a></td><td>{r.status}</td><td>v{r.version}</td>
                 </tr>
               ))}
               {recipes.length === 0 && <tr><td colSpan={3} className="py-4 text-gray-500">Aucune recette.</td></tr>}

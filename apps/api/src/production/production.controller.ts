@@ -72,6 +72,16 @@ export class ProductionController {
     return this.productionService.startBatch(id, tenantId);
   }
 
+  @Post('batches/:id/brew-sheet')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async updateBrewSheet(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body() patch: Record<string, unknown>,
+  ) {
+    return this.productionService.updateBrewSheet(id, tenantId, patch ?? {});
+  }
+
   @Post('batches/:id/ferment')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
   async fermentBatch(
