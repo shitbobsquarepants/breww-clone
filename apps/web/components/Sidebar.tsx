@@ -5,6 +5,7 @@ const items = [
   ['Tableau de bord', '/dashboard'],
   ['Production', '/production'],
   ['Recettes', '/recipes'],
+  ['Stock', '/stock'],
   ['Brassins', '/brew-sheet'],
 ];
 

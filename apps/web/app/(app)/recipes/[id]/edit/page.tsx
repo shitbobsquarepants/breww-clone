@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Gauge from '@/components/Gauge';
 import {
-  Action, CALCS, Category, Details, INPUT_VARIABLES, Kind, KIND_LABEL, KIND_ORDER, KIND_SHORT, STAGE_TYPES, STAGE_TYPE_LABEL, Stage, StageType,
-  draftOf, fmtDuration, ingredientsOf, stagesOf, uid, userId,
+  Action, CALCS, Category, Details, INPUT_VARIABLES, Kind, KIND_LABEL, KIND_ORDER, KIND_SHORT, STAGE_TYPES, STAGE_TYPE_LABEL, Stage, StageType, StockItemLite,
+  draftOf, fmtDuration, ingredientsOf, stagesOf, subTypeToCategory, uid, useRecipeSettings, userId,
 } from '@/lib/recipe';
 
 const API = 'http://localhost:3001/api/v1';
@@ -13,18 +13,18 @@ const CATEGORIES: Category[] = ['Grains', 'Houblons', 'Levures', 'Autres'];
 type Form = {
   id: string; kind: Kind; label: string; quantity: string; unit: string; category: Category;
   timing: 'start' | 'minute'; minute: string; variableId: string; calcId: string;
-  target: string; temp: string; override: boolean; warn: string; tol: string; alerts: boolean; optional: boolean; ownTask: boolean; notes: string;
+  target: string; temp: string; stockItemId: string; override: boolean; warn: string; tol: string; alerts: boolean; optional: boolean; ownTask: boolean; notes: string;
 };
 const emptyForm = (kind: Kind): Form => ({
   id: '', kind, label: '', quantity: '', unit: kind === 'water' ? 'L' : 'kg', category: 'Grains', timing: 'start', minute: '0',
-  variableId: INPUT_VARIABLES[0].id, calcId: CALCS[0].id, target: '', temp: '', override: false, warn: '', tol: '',
+  variableId: INPUT_VARIABLES[0].id, calcId: CALCS[0].id, target: '', temp: '', stockItemId: '', override: false, warn: '', tol: '',
   alerts: true, optional: false, ownTask: false, notes: '',
 });
 const num = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')));
 const toForm = (a: Action): Form => ({
   ...emptyForm(a.kind), id: a.id, label: a.label, quantity: a.quantity?.toString() ?? '', unit: a.unit ?? (a.kind === 'water' ? 'L' : 'kg'), category: a.category ?? 'Autres',
   timing: a.timing ?? 'start', minute: String(a.minute ?? 0), variableId: a.variableId ?? INPUT_VARIABLES[0].id, calcId: a.calcId ?? CALCS[0].id,
-  target: a.target?.toString() ?? '', temp: a.temp?.toString() ?? '', override: !!a.override, warn: a.warn?.toString() ?? '', tol: a.tol?.toString() ?? '',
+  target: a.target?.toString() ?? '', temp: a.temp?.toString() ?? '', stockItemId: a.stockItemId ?? '', override: !!a.override, warn: a.warn?.toString() ?? '', tol: a.tol?.toString() ?? '',
   alerts: a.alerts ?? true, optional: !a.required, ownTask: !!a.ownTask, notes: a.notes ?? '',
 });
 
@@ -36,6 +36,8 @@ const toSForm = (s: Stage): SForm => {
 const cloneStage = (s: Stage, name = s.name): Stage => ({ ...s, id: uid(), name, actions: s.actions.map((a) => ({ ...a, id: uid() })) });
 
 export default function RecipeEdit() {
+  useRecipeSettings();
+  const [stock, setStock] = useState<StockItemLite[]>([]);
   const { id } = useParams<{ id: string }>();
   const [recipe, setRecipe] = useState<any>(null);
   const [details, setDetails] = useState<Details | null>(null);
@@ -52,6 +54,7 @@ export default function RecipeEdit() {
 
   useEffect(() => {
     if (!sessionStorage.getItem('token')) { window.location.href = '/login'; return; }
+    fetch(`${API}/inventory/stock-items`, { headers: headers() }).then((r) => r.json()).then((l) => Array.isArray(l) && setStock(l)).catch(() => undefined);
     fetch(`${API}/production/recipes/${id}`, { headers: headers() }).then((r) => r.json()).then((r) => {
       setRecipe(r);
       const d = draftOf(r);
@@ -104,7 +107,7 @@ export default function RecipeEdit() {
     };
     if (f.kind === 'ingredient') {
       if (!f.label.trim() || !num(f.quantity)) { setMsg('Ingrédient et quantité requis'); return; }
-      Object.assign(base, { quantity: num(f.quantity), unit: f.unit, category: f.category });
+      Object.assign(base, { quantity: num(f.quantity), unit: f.unit, category: f.category, stockItemId: f.stockItemId || undefined });
     } else if (f.kind === 'water') {
       if (!num(f.quantity)) { setMsg("Volume d'eau requis"); return; }
       Object.assign(base, { label: 'Eau', quantity: num(f.quantity), unit: f.unit, temp: num(f.temp) });
@@ -285,10 +288,20 @@ export default function RecipeEdit() {
             <div className="flex justify-between"><h3 className="text-lg font-semibold">{f.id ? 'Modifier' : 'Ajouter'} : {KIND_LABEL[f.kind]}</h3><button onClick={() => setModal(null)}>✕</button></div>
 
             {f.kind === 'ingredient' && (<>
-              <label>Ingrédient<input className={inp} value={f.label} onChange={(e) => setF({ label: e.target.value })} placeholder="ex. Maris Otter" /></label>
+              <label>Stock item
+                <select className={inp} value={f.stockItemId} onChange={(e) => {
+                  const it = stock.find((x) => x.id === e.target.value);
+                  setF(it ? { stockItemId: it.id, label: it.name, unit: it.unit, category: subTypeToCategory(it.subType) } : { stockItemId: '' });
+                }}>
+                  <option value="">— Ingrédient libre (hors stock) —</option>
+                  {stock.filter((x) => !x.obsolete && x.type === 'ingredient').map((x) => <option key={x.id} value={x.id}>{x.name} ({x.onHand} {x.unit} en stock)</option>)}
+                </select>
+              </label>
+              {!f.stockItemId && <label>Nom de l'ingrédient<input className={inp} value={f.label} onChange={(e) => setF({ label: e.target.value })} placeholder="ex. Maris Otter" /></label>}
+              {f.stockItemId && <p className="text-xs text-gray-500">Lié au stock : le coût et la disponibilité sont calculés dans le résumé de la recette.</p>}
               <div className="grid grid-cols-3 gap-2">
                 <label>Quantité<input className={inp} inputMode="decimal" value={f.quantity} onChange={(e) => setF({ quantity: e.target.value })} /></label>
-                <label>Unité<select className={inp} value={f.unit} onChange={(e) => setF({ unit: e.target.value })}>{['kg', 'g', 'L', 'mL'].map((u) => <option key={u}>{u}</option>)}</select></label>
+                <label>Unité<select className={inp} value={f.unit} onChange={(e) => setF({ unit: e.target.value })}>{['kg', 'g', 'L', 'mL', 'hL', 'unit'].map((u) => <option key={u}>{u}</option>)}</select></label>
                 <label>Catégorie<select className={inp} value={f.category} onChange={(e) => setF({ category: e.target.value as Category })}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label>
               </div>
             </>)}

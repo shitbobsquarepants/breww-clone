@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Gauge from '@/components/Gauge';
-import { Action, KIND_SHORT, STAGE_TYPE_LABEL, detailsOf, draftOf, fmtDuration, ingredientsOf, stagesOf, uid } from '@/lib/recipe';
+import { Action, KIND_SHORT, StockItemLite, convertQty, STAGE_TYPE_LABEL, detailsOf, draftOf, fmtDuration, ingredientsOf, stagesOf, uid } from '@/lib/recipe';
 
 const API = 'http://localhost:3001/api/v1';
 const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
@@ -19,9 +19,11 @@ export default function RecipeView() {
   const [menu, setMenu] = useState(false);
   const [cost, setCost] = useState(false);
   const [dm, setDm] = useState<DM | null>(null);
+  const [stock, setStock] = useState<StockItemLite[]>([]);
 
   function load() {
     if (!sessionStorage.getItem('token')) { window.location.href = '/login'; return; }
+    fetch(`${API}/inventory/stock-items`, { headers: hdr() }).then((r) => r.json()).then((l) => Array.isArray(l) && setStock(l)).catch(() => undefined);
     fetch(`${API}/production/recipes/${id}`, { headers: hdr() }).then((r) => r.json()).then(setRecipe).catch(() => setError('API injoignable'));
   }
   useEffect(load, [id]);
@@ -42,6 +44,18 @@ export default function RecipeView() {
     list.forEach((a) => { const [q, u] = base(a.quantity ?? 0, a.unit ?? ''); t[u] = (t[u] ?? 0) + q; });
     return Object.entries(t).map(([u, q]) => `${Math.round(q * 100) / 100} ${u}`).join(' + ');
   };
+
+  const costLines = ings.map((a) => {
+    const it = stock.find((x) => x.id === a.stockItemId);
+    const q = it && a.quantity != null && a.unit ? convertQty(a.quantity, a.unit, it.unit) : null;
+    return { a, it, q, cost: it && q != null ? q * it.costPerUnit : null };
+  });
+  const totalCost = costLines.reduce((sum, l) => sum + (l.cost ?? 0), 0);
+  const unlinked = costLines.filter((l) => l.cost == null).length;
+  const need = new Map<string, { it: StockItemLite; q: number }>();
+  costLines.forEach((l) => { if (l.it && l.q != null) need.set(l.it.id, { it: l.it, q: (need.get(l.it.id)?.q ?? 0) + l.q }); });
+  const fmtN = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+  const eur = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace('.', ',')} €`;
 
   async function openDetails() {
     setMenu(false);
@@ -128,13 +142,41 @@ export default function RecipeView() {
         <section className="bg-white rounded-xl shadow p-6 mb-6">
           <h2 className="font-semibold mb-4">Rapport de coûts</h2>
           <table className="w-full text-sm text-left">
-            <thead><tr className="border-b text-gray-500"><th className="py-2">Ingrédient</th><th>Catégorie</th><th>Quantité</th><th>Coût unitaire</th><th>Total</th></tr></thead>
+            <thead><tr className="border-b text-gray-500"><th className="py-2">Ingrédient</th><th>Quantité</th><th>Coût unitaire</th><th>Coût</th></tr></thead>
             <tbody>
-              {ings.map((a) => <tr key={a.id} className="border-b last:border-0"><td className="py-2">{a.label}</td><td>{a.category}</td><td>{a.quantity} {a.unit}</td><td>—</td><td>—</td></tr>)}
-              {ings.length === 0 && <tr><td colSpan={5} className="py-3 text-gray-400">Aucun ingrédient.</td></tr>}
+              {costLines.map(({ a, it, cost: c }) => (
+                <tr key={a.id} className="border-b last:border-0">
+                  <td className="py-2">{a.label}{!it && <span className="ml-2 text-xs text-gray-400">hors stock</span>}</td>
+                  <td>{a.quantity} {a.unit}</td>
+                  <td>{it ? `${eur(it.costPerUnit)} / ${it.unit}` : '—'}</td>
+                  <td>{c != null ? eur(c) : '—'}</td>
+                </tr>
+              ))}
+              {ings.length === 0 && <tr><td colSpan={4} className="py-3 text-gray-400">Aucun ingrédient.</td></tr>}
+            </tbody>
+            {ings.length > 0 && (
+              <tfoot><tr className="border-t font-semibold"><td className="py-2" colSpan={3}>Total ({d.batchSizeHl} hL){d.batchSizeHl > 0 && <span className="font-normal text-gray-500"> · {eur(totalCost / d.batchSizeHl)} / hL</span>}</td><td>{eur(totalCost)}</td></tr></tfoot>
+            )}
+          </table>
+          {unlinked > 0 && <p className="text-xs text-[#d08a14] mt-3">{unlinked} ingrédient(s) non liés au stock ou d'unité incompatible : leur coût n'est pas compté.</p>}
+        </section>
+      )}
+
+      {need.size > 0 && (
+        <section className="bg-white rounded-xl shadow p-6 mb-6">
+          <h2 className="font-semibold mb-4">Vérification du stock (pré-brassage)</h2>
+          <table className="w-full text-sm text-left">
+            <thead><tr className="border-b text-gray-500"><th className="py-2">Stock item</th><th>Besoin</th><th>En stock</th><th>État</th></tr></thead>
+            <tbody>
+              {Array.from(need.values()).map(({ it, q }) => (
+                <tr key={it.id} className="border-b last:border-0">
+                  <td className="py-2"><a href={`/stock/${it.id}`} className="underline">{it.name}</a></td>
+                  <td>{fmtN(q)} {it.unit}</td><td>{fmtN(it.onHand)} {it.unit}</td>
+                  <td>{it.onHand >= q ? <span className="bg-[#4a7c3f] text-white text-xs rounded px-2 py-0.5">OK</span> : <span className="bg-[#c0392b] text-white text-xs rounded px-2 py-0.5">Manque {fmtN(q - it.onHand)} {it.unit}</span>}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <p className="text-xs text-gray-500 mt-3">Les prix ne sont pas encore disponibles : ils viendront du module Stock (tranche suivante).</p>
         </section>
       )}
 
