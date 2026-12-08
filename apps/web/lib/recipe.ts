@@ -1,4 +1,4 @@
-export type Kind = 'ingredient' | 'reading' | 'calculation' | 'check' | 'note';
+export type Kind = 'ingredient' | 'reading' | 'water' | 'check' | 'temp' | 'calculation' | 'custom' | 'note';
 export type Category = 'Grains' | 'Houblons' | 'Levures' | 'Autres';
 export type Action = {
   id: string; kind: Kind; label: string; required: boolean;
@@ -6,10 +6,10 @@ export type Action = {
   category?: Category; variableId?: string; calcId?: string;
   rtype?: 'density' | 'ph' | 'temperature' | 'custom';
   target?: number; warn?: number; tol?: number; override?: boolean;
-  alerts?: boolean; ownTask?: boolean; notes?: string;
+  alerts?: boolean; ownTask?: boolean; notes?: string; temp?: number;
 };
 export type StageType = 'brewing' | 'fermenting' | 'post_fermentation';
-export type Stage = { id: string; name: string; type: StageType; durationMin: number; repeatPerTurn: boolean; actions: Action[] };
+export type Stage = { id: string; name: string; type: StageType; durationMin: number; repeatPerTurn: boolean; ownTask?: boolean; actions: Action[] };
 export type Details = { beer: string; batchSizeHl: number; wastageHl: number; efficiency: number };
 
 export const STAGE_TYPE_LABEL: Record<StageType, string> = { brewing: 'Brassage', fermenting: 'Fermentation', post_fermentation: 'Post-fermentation' };
@@ -19,7 +19,22 @@ export const STAGE_TYPES: { name: string; type: StageType; durationMin: number; 
   { name: 'Collecte', type: 'brewing', durationMin: 30, repeatPerTurn: false },
   { name: 'Fermentation', type: 'fermenting', durationMin: 14 * 1440, repeatPerTurn: false },
   { name: 'Garde', type: 'post_fermentation', durationMin: 7 * 1440, repeatPerTurn: false },
+  { name: 'Whirlpool', type: 'brewing', durationMin: 30, repeatPerTurn: true },
+  { name: 'Refroidissement', type: 'brewing', durationMin: 60, repeatPerTurn: true },
+  { name: 'Dry hop', type: 'fermenting', durationMin: 3 * 1440, repeatPerTurn: false },
+  { name: 'Maturation', type: 'post_fermentation', durationMin: 14 * 1440, repeatPerTurn: false },
+  { name: 'Clarification', type: 'post_fermentation', durationMin: 2 * 1440, repeatPerTurn: false },
+  { name: 'Conditionnement', type: 'post_fermentation', durationMin: 240, repeatPerTurn: false },
 ];
+
+export const KIND_ORDER: Kind[] = ['ingredient', 'reading', 'water', 'check', 'temp', 'calculation', 'custom', 'note'];
+export const KIND_LABEL: Record<Kind, string> = {
+  ingredient: 'Ajouter un ingrédient', reading: 'Prendre un relevé', water: "Ajouter de l'eau", check: 'Faire un contrôle',
+  temp: 'Changer la température', calculation: 'Calcul', custom: 'Instructions personnalisées', note: 'Prendre des notes',
+};
+export const KIND_SHORT: Record<Kind, string> = {
+  ingredient: 'Ajouter', reading: 'Relevé', water: 'Eau', check: 'Contrôle', temp: 'Température', calculation: 'Calcul', custom: 'Instructions', note: 'Note',
+};
 
 export type InputVariable = { id: string; name: string; measure: string; unit: string; rtype: 'density' | 'ph' | 'temperature' | 'custom'; warn?: number; tol?: number };
 export const INPUT_VARIABLES: InputVariable[] = [

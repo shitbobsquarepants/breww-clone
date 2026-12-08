@@ -74,6 +74,56 @@ export class ProductionService {
     return saved;
   }
 
+  async updateRecipeDetails(
+    tenantId: string,
+    id: string,
+    d: { name?: string; beer?: string; wastageHl?: number; obsolete?: boolean },
+  ) {
+    const recipe = await this.getRecipe(id, tenantId);
+    if (d.name !== undefined) {
+      if (!d.name.trim()) throw new BadRequestException('Name required');
+      recipe.name = d.name.trim();
+    }
+    const patch: Record<string, unknown> = {};
+    if (d.beer !== undefined) patch.beer = d.beer;
+    if (d.wastageHl !== undefined) patch.wastageHl = Number(d.wastageHl) || 0;
+    const spec: any = { ...(recipe.specifications || {}) };
+    if (Object.keys(patch).length) {
+      spec.details = { ...(spec.details ?? {}), ...patch };
+      if (spec.draft?.details) spec.draft = { ...spec.draft, details: { ...spec.draft.details, ...patch } };
+    }
+    recipe.specifications = spec;
+    if (d.obsolete !== undefined) {
+      recipe.status = d.obsolete ? 'obsolete' : recipe.version > 1 ? 'active' : 'draft';
+    }
+    return this.recipeRepo.save(recipe);
+  }
+
+  async bulkSwapIngredient(tenantId: string, from: string, to: string) {
+    if (!from?.trim() || !to?.trim()) throw new BadRequestException('from and to required');
+    const swap = (stages: any[]) =>
+      stages.map((s) => ({
+        ...s,
+        actions: (s.actions ?? []).map((a: any) => (a.kind === 'ingredient' && a.label === from ? { ...a, label: to } : a)),
+      }));
+    const recipes = await this.recipeRepo.find({ where: { tenantId } });
+    let changed = 0;
+    for (const r of recipes) {
+      const before = JSON.stringify([r.specifications, r.ingredients]);
+      const spec: any = { ...(r.specifications || {}) };
+      if (Array.isArray(spec.stages)) spec.stages = swap(spec.stages);
+      if (Array.isArray(spec.draft?.stages)) spec.draft = { ...spec.draft, stages: swap(spec.draft.stages) };
+      const ings = (r.ingredients ?? []).map((i) => (i.materialName === from ? { ...i, materialName: to } : i));
+      if (JSON.stringify([spec, ings]) !== before) {
+        r.specifications = spec;
+        r.ingredients = ings;
+        await this.recipeRepo.save(r);
+        changed++;
+      }
+    }
+    return { changed };
+  }
+
   // --- Batches ---
 
   async createBatch(tenantId: string, data: any) {

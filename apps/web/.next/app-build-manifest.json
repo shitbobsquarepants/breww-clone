@@ -45,6 +45,11 @@
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
       "static/chunks/app/(app)/brew-sheet/page.js"
+    ],
+    "/(app)/brew-sheet/[id]/page": [
+      "static/chunks/webpack.js",
+      "static/chunks/main-app.js",
+      "static/chunks/app/(app)/brew-sheet/[id]/page.js"
     ]
   }
 }

@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Patch,
   Body,
   Param,
   Query,
@@ -54,6 +55,18 @@ export class ProductionController {
     @Body('createdBy') createdBy: string,
   ) {
     return this.productionService.createRecipeVersion(tenantId, id, data, createdBy);
+  }
+
+  @Patch('recipes/:id/details')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async updateRecipeDetails(@Param('id') id: string, @Tenant() tenantId: string, @Body() data: any) {
+    return this.productionService.updateRecipeDetails(tenantId, id, data);
+  }
+
+  @Post('recipes/bulk-swap')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async bulkSwap(@Tenant() tenantId: string, @Body('from') from: string, @Body('to') to: string) {
+    return this.productionService.bulkSwapIngredient(tenantId, from, to);
   }
 
   // --- Batches ---
