@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Put,
   Patch,
   Body,
   Param,
@@ -61,6 +62,17 @@ export class ProductionController {
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
   async updateRecipeDetails(@Param('id') id: string, @Tenant() tenantId: string, @Body() data: any) {
     return this.productionService.updateRecipeDetails(tenantId, id, data);
+  }
+
+  @Get('settings/:kind')
+  async getSetting(@Tenant() tenantId: string, @Param('kind') kind: string) {
+    return this.productionService.getSetting(tenantId, kind);
+  }
+
+  @Put('settings/:kind')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async putSetting(@Tenant() tenantId: string, @Param('kind') kind: string, @Body('data') data: unknown) {
+    return this.productionService.putSetting(tenantId, kind, data);
   }
 
   @Post('recipes/bulk-swap')

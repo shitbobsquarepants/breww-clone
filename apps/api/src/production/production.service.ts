@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
+import { RecipeSetting } from './recipe-setting.entity';
 import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
 import { convertUoM } from '@breww/shared';
 
@@ -14,6 +15,7 @@ export class ProductionService {
   constructor(
     @InjectRepository(Recipe) private recipeRepo: Repository<Recipe>,
     @InjectRepository(RecipeVersion) private recipeVersionRepo: Repository<RecipeVersion>,
+    @InjectRepository(RecipeSetting) private settingRepo: Repository<RecipeSetting>,
     @InjectRepository(Batch) private batchRepo: Repository<Batch>,
     @InjectRepository(Vessel) private vesselRepo: Repository<Vessel>,
     private dataSource: DataSource,
@@ -72,6 +74,24 @@ export class ProductionService {
     await this.recipeRepo.save(recipe);
 
     return saved;
+  }
+
+  private static SETTING_KINDS = ['input_variables', 'calculated_variables', 'stage_types'];
+
+  async getSetting(tenantId: string, kind: string) {
+    if (!ProductionService.SETTING_KINDS.includes(kind)) throw new BadRequestException('Unknown setting');
+    const row = await this.settingRepo.findOne({ where: { tenantId, kind } });
+    return { kind, data: row ? row.data : null };
+  }
+
+  async putSetting(tenantId: string, kind: string, data: unknown) {
+    if (!ProductionService.SETTING_KINDS.includes(kind)) throw new BadRequestException('Unknown setting');
+    if (!Array.isArray(data)) throw new BadRequestException('data must be an array');
+    let row = await this.settingRepo.findOne({ where: { tenantId, kind } });
+    if (!row) row = this.settingRepo.create({ tenantId, kind });
+    row.data = data;
+    await this.settingRepo.save(row);
+    return { kind, data: row.data };
   }
 
   async updateRecipeDetails(

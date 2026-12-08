@@ -8,6 +8,7 @@ import { CommonModule } from "./common/common.module";
 import { ProductionModule } from "./production/production.module";
 import { FinanceModule } from "./finance/finance.module";
 import { CustomersModule } from "./customers/customers.module";
+import { InventoryModule } from "./inventory/inventory.module";
 import { ContainerModule } from "./containers/containers.module";
 
 @Module({
@@ -43,6 +44,7 @@ import { ContainerModule } from "./containers/containers.module";
     FinanceModule,
     CustomersModule,
     ContainerModule,
+    InventoryModule,
   ],
 })
 export class AppModule {}
