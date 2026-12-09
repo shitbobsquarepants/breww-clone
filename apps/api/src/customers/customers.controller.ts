@@ -44,9 +44,9 @@ export class CustomersController {
   @Get()
   async findAll(
     @Tenant() tenantId: string,
-    @Query('includeInactive') includeInactive = false,
+    @Query('includeInactive') includeInactive: string = 'false',
   ) {
-    return this.customersService.findByTenant(tenantId, includeInactive);
+    return this.customersService.findByTenant(tenantId, includeInactive === 'true');
   }
 
   @Get(':id')

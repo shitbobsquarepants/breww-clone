@@ -25,7 +25,7 @@ export class ContainerController {
     @Tenant() tenantId: string,
     @Query('status') status?: string,
   ) {
-    return this.containerService.findAll(tenantId);
+    return this.containerService.findAll(tenantId, status);
   }
 
   @Get(':id')

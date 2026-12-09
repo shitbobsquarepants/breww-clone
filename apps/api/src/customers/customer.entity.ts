@@ -52,6 +52,10 @@ export class Customer {
   @UpdateDateColumn()
   declare updatedAt: Date;
 
+  @Column({ type: 'uuid', nullable: true })
+  @Index()
+  declare createdBy: string | null;
+
   @ManyToOne(() => Customer, { nullable: true })
   @JoinColumn({ name: 'parentCustomerId' })
   declare parentCustomer: Customer | null;

@@ -11,10 +11,10 @@ export class ContainerService {
     private dataSource: DataSource,
   ) {}
 
-  async findAll(tenantId: string) {
-    return this.containerRepository.find({
-      where: { tenantId, status: 'available' },
-    });
+  async findAll(tenantId: string, status?: string) {
+    const where: any = { tenantId };
+    if (status) where.status = status;
+    return this.containerRepository.find({ where });
   }
 
   async findOne(id: string, tenantId: string) {

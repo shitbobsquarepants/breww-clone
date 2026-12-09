@@ -62,7 +62,7 @@ export class BatchCostService {
 
   getCostPerUnit(lotId: string): number {
     const cost = this.calculateCostPerUnit(lotId);
-    if (cost !== null && cost > 0) {
+    if (cost !== null) {
       return cost;
     }
     return this.calculateOverallAverage();

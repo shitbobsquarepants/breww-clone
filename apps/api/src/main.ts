@@ -3,6 +3,7 @@ import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ValidationPipe } from '@nestjs/common';
+import { TenantRoleValue, getPermissionsForRole } from '@breww/shared';
 import helmet from 'helmet';
 import cors from 'cors';
 
@@ -31,7 +32,7 @@ async function bootstrap() {
           userId: payload.userId,
           userEmail: payload.userEmail,
           role: payload.role,
-          permissions: [],
+          permissions: getPermissionsForRole(payload.role as TenantRoleValue),
         };
         req.user = req.authContext;
       } catch {
