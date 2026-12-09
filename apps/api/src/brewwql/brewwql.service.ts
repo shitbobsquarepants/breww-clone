@@ -13,29 +13,34 @@ export class BrewwqlService {
     private dataSource: DataSource,
   ) {}
 
-  async execute(query: BrewwqlQueryDto) {
+  async execute(tenantId: string, query: BrewwqlQueryDto) {
     const { resource, filters, sort, pagination } = query;
+    // Pagination bornée : page >= 1, 1 <= limit <= 100
+    const limit = Math.min(Math.max(Math.floor(Number(pagination?.limit)) || 10, 1), 100);
+    const page = Math.max(Math.floor(Number(pagination?.page)) || 1, 1);
+    const skip = (page - 1) * limit;
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
     let results: any[] = [];
 
     switch (resource) {
       case 'recipes': {
-        const where: any = {};
+        const where: any = { tenantId };
         if (filters) {
-          if (filters.status) where.status = filters.status;
-          if (filters.name) where.name = filters.name;
-          if (filters.slug) where.slug = filters.slug;
+          if (str(filters.status)) where.status = filters.status;
+          if (str(filters.name)) where.name = filters.name;
+          if (str(filters.slug)) where.slug = filters.slug;
         }
-        results = await this.recipeRepo.find({ where, take: pagination?.limit ?? 10, skip: (pagination?.page ?? 1 - 1) * (pagination?.limit ?? 10) });
+        results = await this.recipeRepo.find({ where, take: limit, skip });
         break;
       }
       case 'batches': {
-        const where: any = {};
+        const where: any = { tenantId };
         if (filters) {
-          if (filters.status) where.status = filters.status;
-          if (filters.name) where.name = filters.name;
+          if (str(filters.status)) where.status = filters.status;
+          if (str(filters.name)) where.name = filters.name;
         }
-        results = await this.batchRepo.find({ where, take: pagination?.limit ?? 10, skip: (pagination?.page ?? 1 - 1) * (pagination?.limit ?? 10) });
+        results = await this.batchRepo.find({ where, take: limit, skip });
         break;
       }
       case 'containers': {

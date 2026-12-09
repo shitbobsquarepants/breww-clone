@@ -14,7 +14,8 @@ export class CreateReadingDto {
   takenBy: string = '';
 
   @IsString()
-  notes: string | null = null;
+  @IsOptional()
+  notes?: string | null = null;
 
   @IsString()
   @IsOptional()

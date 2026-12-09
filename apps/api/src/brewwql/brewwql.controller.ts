@@ -5,6 +5,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { Tenant } from '../common/decorators/tenant.decorator';
 import { BrewwqlService } from './brewwql.service';
 import { BrewwqlQueryDto } from './brewwql.dto';
 
@@ -14,7 +15,7 @@ export class BrewwqlController {
 
   @Post('query')
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
-  async query(@Body() query: BrewwqlQueryDto) {
-    return this.brewwqlService.execute(query);
+  async query(@Tenant() tenantId: string, @Body() query: BrewwqlQueryDto) {
+    return this.brewwqlService.execute(tenantId, query);
   }
 }
