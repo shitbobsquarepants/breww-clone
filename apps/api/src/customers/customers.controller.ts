@@ -10,11 +10,15 @@ import {
   Delete,
   ParseUUIDPipe,
   BadRequestException,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { CustomersService } from './customers.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Tenant } from '../common/decorators/tenant.decorator';
+import { CreateCustomerDto } from './dto/create-customer.dto';
+import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { Customer } from './customer.entity';
 import { TenantRole } from '@breww/shared';
 
@@ -25,15 +29,10 @@ export class CustomersController {
 
   @Post()
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
   async create(
     @Tenant() tenantId: string,
-    @Body() data: {
-      name: string;
-      email?: string;
-      phone?: string;
-      isMotherCompany?: boolean;
-      parentCustomerId?: string;
-    },
+    @Body() data: CreateCustomerDto,
   ) {
     return this.customersService.create({
       tenantId,
@@ -59,10 +58,11 @@ export class CustomersController {
 
   @Patch(':id')
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Tenant() tenantId: string,
-    @Body() data: Partial<Customer>,
+    @Body() data: UpdateCustomerDto,
   ) {
     return this.customersService.update(id, tenantId, data);
   }

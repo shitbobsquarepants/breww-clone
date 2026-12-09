@@ -166,7 +166,8 @@ export default function Production() {
 
   return (
     <main className="p-8 text-denim">
-      <h1 className="text-2xl font-bold mb-4">Production</h1>
+      <h1 className="text-2xl font-bold text-denim mb-4">Production</h1>
+<p className="text-sm text-gray-400 mb-6">Suivez l'état de vos brassins, cuves et relevés en temps réel.</p>
       {error && <p className="text-red-600 mb-4">{error}</p>}
 
       <div className="flex gap-6 border-b mb-6 text-sm overflow-x-auto">

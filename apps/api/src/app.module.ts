@@ -10,6 +10,9 @@ import { FinanceModule } from "./finance/finance.module";
 import { CustomersModule } from "./customers/customers.module";
 import { InventoryModule } from "./inventory/inventory.module";
 import { ContainerModule } from "./containers/containers.module";
+import { BrewwqlModule } from "./brewwql/brewwql.module";
+import { McpModule } from './mcp/mcp.module';
+
 
 @Module({
   imports: [
@@ -44,6 +47,7 @@ import { ContainerModule } from "./containers/containers.module";
     FinanceModule,
     CustomersModule,
     ContainerModule,
+    BrewwqlModule,
     InventoryModule,
   ],
 })

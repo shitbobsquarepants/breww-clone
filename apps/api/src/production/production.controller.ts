@@ -8,12 +8,17 @@ import {
   Param,
   Query,
   UseGuards,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { ProductionService } from './production.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { TenantRole } from '@breww/shared';
+import { CreateRecipeDto } from './dto/create-recipe.dto';
+import { CreateBatchDto } from './dto/create-batch.dto';
+import { CreateReadingDto } from './dto/create-reading.dto';
 
 @Controller('production')
 @UseGuards(AuthGuard)
@@ -23,7 +28,8 @@ export class ProductionController {
   // --- Recipes ---
   @Post('recipes')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async createRecipe(@Tenant() tenantId: string, @Body() data: any) {
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+  async createRecipe(@Tenant() tenantId: string, @Body() data: CreateRecipeDto) {
     return this.productionService.createRecipe(tenantId, data);
   }
 
@@ -84,7 +90,8 @@ export class ProductionController {
   // --- Batches ---
   @Post('batches')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async createBatch(@Tenant() tenantId: string, @Body() data: any) {
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+  async createBatch(@Tenant() tenantId: string, @Body() data: CreateBatchDto) {
     return this.productionService.createBatch(tenantId, data);
   }
 
@@ -130,10 +137,11 @@ export class ProductionController {
 
   @Post('batches/:id/readings')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
   async addReading(
     @Param('id') id: string,
     @Tenant() tenantId: string,
-    @Body() reading: any,
+    @Body() reading: CreateReadingDto,
   ) {
     return this.productionService.addReading(id, tenantId, reading);
   }

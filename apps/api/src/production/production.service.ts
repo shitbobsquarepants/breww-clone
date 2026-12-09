@@ -150,10 +150,20 @@ export class ProductionService {
   // --- Batches ---
 
   async createBatch(tenantId: string, data: any) {
+    // If recipeId is not provided, use the tenant's first recipe
+    let recipeId = data.recipeId as string | undefined;
+    if (!recipeId) {
+      const firstRecipe = await this.recipeRepo.findOne({
+        where: { tenantId },
+        order: { createdAt: 'ASC' },
+      });
+      recipeId = firstRecipe?.id;
+    }
     const batch = this.batchRepo.create({
       ...data,
       tenantId,
       status: 'planned',
+      recipeId: recipeId || undefined,
     });
     return this.batchRepo.save(batch);
   }
@@ -268,7 +278,20 @@ export class ProductionService {
 
   async addReading(id: string, tenantId: string, reading: any) {
     const batch = await this.getBatch(id, tenantId);
-    batch.readings = [...(batch.readings || []), { ...reading, takenAt: new Date().toISOString() }];
+    // spread the DTO fields; extra unknown keys are tolerated by jsonb column
+    const readingEntry = {
+      type: reading.type,
+      value: reading.value,
+      unit: reading.unit,
+      takenAt: new Date().toISOString(),
+      takenBy: reading.takenBy,
+      notes: reading.notes,
+      ...(reading.pressure && { pressure: reading.pressure }),
+      ...(reading.adjonctions && { adjonctions: reading.adjonctions }),
+      ...(reading.dry_hop && { dry_hop: reading.dry_hop }),
+      ...(reading.diacetyle && { diacetyle: reading.diacetyle }),
+    };
+    batch.readings = [...(batch.readings || []), readingEntry];
     return this.batchRepo.save(batch);
   }
 

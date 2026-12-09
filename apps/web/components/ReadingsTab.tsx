@@ -3,13 +3,17 @@ import { useState } from 'react';
 
 import { API } from '@/lib/api';
 
-type Reading = { type: 'density' | 'ph' | 'temperature'; value: number; unit: string; takenAt: string };
+type Reading = { type: 'density' | 'ph' | 'temperature' | 'pressure' | 'adjonctions' | 'dry_hop' | 'diacetyle'; value: number; unit: string; takenAt: string; pressure?: string; adjonctions?: string; dry_hop?: string; diacetyle?: string };
 type Batch = { id: string; name: string; status: string; readings: Reading[] };
 
 const KINDS: { type: Reading['type']; label: string; unit: string }[] = [
   { type: 'density', label: 'SG', unit: 'SG' },
   { type: 'ph', label: 'pH', unit: 'pH' },
   { type: 'temperature', label: 'Température', unit: '°C' },
+  { type: 'pressure', label: 'Pression', unit: 'bar' },
+  { type: 'adjonctions', label: 'Adjonctions', unit: '' },
+  { type: 'dry_hop', label: 'Dry hop', unit: '' },
+  { type: 'diacetyle', label: 'Diacétyle', unit: '' },
 ];
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
@@ -43,10 +47,21 @@ function Tile({ batch, onSaved }: { batch: Batch; onSaved: () => void }) {
     const entries = KINDS.filter((k) => vals[k.type] !== undefined && vals[k.type] !== '');
     if (entries.length === 0) { setError('Saisis au moins une valeur'); return; }
     for (const k of entries) {
+      const readingPayload: Record<string, unknown> = {
+        type: k.type,
+        value: Number(vals[k.type].replace(',', '.')),
+        unit: k.unit,
+        takenBy: userEmail(),
+        notes: null,
+      };
+      if (k.type === 'pressure') readingPayload['pressure'] = String(vals['pressure'] ?? '');
+      if (k.type === 'adjonctions') readingPayload['adjonctions'] = String(vals['adjonctions'] ?? '');
+      if (k.type === 'dry_hop') readingPayload['dry_hop'] = String(vals['dry_hop'] ?? '');
+      if (k.type === 'diacetyle') readingPayload['diacetyle'] = String(vals['diacetyle'] ?? '');
       const res = await fetch(`${API}/production/batches/${batch.id}/readings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` },
-        body: JSON.stringify({ type: k.type, value: Number(vals[k.type].replace(',', '.')), unit: k.unit, takenBy: userEmail(), notes: null }),
+        body: JSON.stringify(readingPayload),
       });
       if (!res.ok) { setError(`Erreur ${res.status}`); return; }
     }
