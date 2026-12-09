@@ -10,15 +10,8 @@ import {
 
 export type RecipeStatus = "draft" | "active" | "obsolete" | "archived";
 
-<<<<<<< Updated upstream
 @Entity("recipes")
 @Index(["tenantId", "slug"], { unique: true })
-=======
-export type RecipeStatus = 'draft' | 'active' | 'archived';
-
-@Entity('recipes')
-@Index(['tenantId', 'slug'], { unique: true })
->>>>>>> Stashed changes
 export class Recipe {
   @PrimaryGeneratedColumn("uuid")
   declare id: string;

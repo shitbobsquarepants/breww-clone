@@ -1,1 +1,55 @@
-{"pages":{},"app":{},"appUsingSizeAdjust":false,"pagesUsingSizeAdjust":false}
+{
+  "app": {
+    "[project]/apps/web/app/(app)/brew-sheet/[id]/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/brew-sheet/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/containers/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/dashboard/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/production/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/recipes/[id]/edit/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/recipes/[id]/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/recipes/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/recipes/settings/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/stock/[id]/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/stock/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/stock/receipts/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/(app)/stock/suppliers/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/_not-found/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/login/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ],
+    "[project]/apps/web/app/page": [
+      "static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2"
+    ]
+  },
+  "appUsingSizeAdjust": true,
+  "pages": {},
+  "pagesUsingSizeAdjust": false
+}
