@@ -2,10 +2,10 @@
 import ReadingsTab from "@/components/ReadingsTab";
 import { useEffect, useState } from 'react';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 
 type Vessel = { id: string; name: string; type: string; capacity: string; capacityUnit: string; status: string };
-type Batch = { id: string; name: string; status: string; plannedVolume: string | null; readings: any[]; vesselId: string | null };
+type Batch = { id: string; name: string; status: string; plannedVolume: string | null; plannedVolumeUnit: string | null; readings: any[]; vesselId: string | null };
 
 const TABS = ['Vue d\'ensemble', 'Brassins', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
 
@@ -40,6 +40,8 @@ export default function Production() {
   const [selected, setSelected] = useState<Vessel | null>(null);
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [alertsLoading, setAlertsLoading] = useState(false);
 
   const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 
@@ -52,6 +54,20 @@ export default function Production() {
     if (v.status === 401) { window.location.href = '/login'; return; }
     setVessels(await v.json());
     setBatches(await b.json());
+  }
+
+  async function loadAlertes() {
+    setAlertsLoading(true);
+    try {
+      const res = await fetch(`${API}/production/alertes`, { headers: headers() });
+      if (res.status === 401) { window.location.href = '/login'; return; }
+      const data = await res.json();
+      setAlerts(Array.isArray(data) ? data : []);
+    } catch {
+      setAlerts([]);
+    } finally {
+      setAlertsLoading(false);
+    }
   }
   useEffect(() => { load().catch(() => setError('API injoignable')); }, []);
 
@@ -78,6 +94,74 @@ export default function Production() {
     setError(''); load();
   }
 
+  const outAlerts = alerts.filter((a) => a.severite === 'out');
+
+  // --- Transfert ---
+  const [transferBatchId, setTransferBatchId] = useState<string | null>(null);
+  const [transferVesselId, setTransferVesselId] = useState<string>('');
+  const [transferError, setTransferError] = useState('');
+
+  const transferableBatches = batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting');
+  const eligibleTargetVessels = vessels.filter((v) => v.status === 'available');
+
+  async function doTransfer() {
+    if (!transferBatchId || !transferVesselId) { setTransferError('Sélectionnez un brassin et une cuve cible'); return; }
+    setTransferError('');
+    const res = await fetch(`${API}/production/batches/${transferBatchId}/transfer`, {
+      method: 'POST', headers: headers(), body: JSON.stringify({ vesselId: transferVesselId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setTransferError(err.message || `Erreur ${res.status}`);
+      return;
+    }
+    setTransferBatchId(null); setTransferVesselId(''); setTransferError('');
+    load();
+  }
+
+  // --- Conditionnement ---
+  const [packageBatchId, setPackageBatchId] = useState<string | null>(null);
+  const [packageActualVolume, setPackageActualVolume] = useState('');
+  const [packageError, setPackageError] = useState('');
+
+  const fermentingBatches = batches.filter((b) => b.status === 'fermenting');
+
+  async function doPackage() {
+    if (!packageBatchId) { setPackageError('Sélectionnez un brassin'); return; }
+    if (!packageActualVolume) { setPackageError('Saisissez le volume réel'); return; }
+    setPackageError('');
+    const res = await fetch(`${API}/production/batches/${packageBatchId}/package`, {
+      method: 'POST', headers: headers(), body: JSON.stringify({ actualVolume: Number(packageActualVolume) }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setPackageError(err.message || `Erreur ${res.status}`);
+      return;
+    }
+    setPackageBatchId(null); setPackageActualVolume(''); setPackageError('');
+    load();
+  }
+
+  // --- CIP & maintenance ---
+  const [cipVesselId, setCipVesselId] = useState<string>('');
+  const [cipStatus, setCipStatus] = useState<'cleaning' | 'maintenance' | 'available'>('cleaning');
+  const [cipError, setCipError] = useState('');
+
+  async function doCip() {
+    if (!cipVesselId) { setCipError('Sélectionnez une cuve'); return; }
+    setCipError('');
+    const res = await fetch(`${API}/production/vessels/${cipVesselId}/status`, {
+      method: 'POST', headers: headers(), body: JSON.stringify({ status: cipStatus }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setCipError(err.message || `Erreur ${res.status}`);
+      return;
+    }
+    setCipVesselId(''); setCipStatus('cleaning'); setCipError('');
+    load();
+  }
+
   const shown = batches.filter((b) => filter === 'all' || b.status === filter);
 
   return (
@@ -86,14 +170,30 @@ export default function Production() {
       {error && <p className="text-red-600 mb-4">{error}</p>}
 
       <div className="flex gap-6 border-b mb-6 text-sm overflow-x-auto">
-        {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`pb-3 whitespace-nowrap ${tab === t ? 'border-b-2 border-denim font-semibold' : 'text-gray-500'}`}>{t}</button>
-        ))}
+        {TABS.map((t) => {
+          const badge = t === 'Alertes' && outAlerts.length > 0
+            ? <span className="ml-2 px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">{outAlerts.length}</span>
+            : null;
+          return (
+            <button key={t} onClick={() => { setTab(t); if (t === 'Alertes') loadAlertes(); }}
+              className={`pb-3 whitespace-nowrap ${tab === t ? 'border-b-2 border-denim font-semibold' : 'text-gray-500'}`}>
+              {t}{badge}
+            </button>
+          );
+        })}
       </div>
 
       {tab === TABS[0] && (
         <div className="space-y-6">
+          {outAlerts.length > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3">
+              <span className="text-red-600 font-bold">⚠</span>
+              <div>
+                <div className="font-semibold text-red-800">{outAlerts.length} déviation(s) critique(s) active(s)</div>
+                <div className="text-sm text-red-700">Consultez l'onglet Alertes pour le détail.</div>
+              </div>
+            </div>
+          )}
           <section className="bg-white rounded-xl shadow p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold">Visualisation des cuves</h2>
@@ -195,8 +295,224 @@ export default function Production() {
       )}
 
       {tab === TABS[2] && <ReadingsTab batches={batches} onSaved={load} />}
-      {tab !== TABS[0] && tab !== TABS[1] && tab !== TABS[2] && (
-        <section className="bg-white rounded-xl shadow p-6 text-gray-500 text-sm">« {tab} » : onglet pas encore construit.</section>
+
+      {tab === TABS[3] && (
+        <section className="bg-white rounded-xl shadow p-6">
+          <h2 className="text-lg font-semibold mb-4">Transferts de cuve</h2>
+          <p className="text-sm text-gray-600 mb-6">Transférez un brassin de brassage ou fermentation vers une cuve cible disponible.</p>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Brassins transférables</h3>
+              {transferableBatches.length === 0 ? (
+                <p className="text-xs text-gray-500">Aucun brassin en brassage ou fermentation.</p>
+              ) : (
+                <div className="space-y-2">
+                  {transferableBatches.map((b) => (
+                    <button key={b.id} onClick={() => setTransferBatchId(b.id)}
+                      className={`w-full text-left rounded px-3 py-2 border ${transferBatchId === b.id ? 'bg-denim/10 border-denim' : 'border-gray-200 hover:bg-gray-100'}`}>
+                      <div className="font-medium">{b.name}</div>
+                      <div className="text-xs text-gray-500">{BATCH_STATUS[b.status][0]} — cuve actuelle: {b.vesselId ?? '—'}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Cuve cible</h3>
+              {eligibleTargetVessels.length === 0 ? (
+                <p className="text-xs text-gray-500">Aucune cuve disponible.</p>
+              ) : (
+                <div className="space-y-2">
+                  {eligibleTargetVessels.map((v) => {
+                    const b = batches.find((bb) => bb.vesselId === v.id);
+                    return (
+                      <button key={v.id} onClick={() => setTransferVesselId(v.id)}
+                        className={`w-full text-left rounded px-3 py-2 border ${transferVesselId === v.id ? 'bg-denim/10 border-denim' : 'border-gray-200 hover:bg-gray-100'}`}>
+                        <div className="font-medium">{v.name}</div>
+                        <div className="text-xs text-gray-500">{v.type} • {v.capacity} {v.capacityUnit} • {(VESSEL_STATUS[v.status] ?? [v.status])[0]}</div>
+                        {b && <div className="text-xs text-orange-600 mt-1">Occupée par {b.name}</div>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {transferBatchId && transferVesselId && (
+                <div className="mt-4">
+                  <button onClick={doTransfer} disabled={transferBatchId === null || transferVesselId === ''}
+                    className="bg-denim text-white rounded px-4 py-2 text-sm font-semibold hover:bg-denim/90 disabled:opacity-50">
+                    Confirmer le transfert
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {transferError && <p className="mt-3 text-sm text-red-600">{transferError}</p>}
+        </section>
+      )}
+
+      {tab === TABS[4] && (
+        <section className="bg-white rounded-xl shadow p-6">
+          <h2 className="text-lg font-semibold mb-4">Conditionnements</h2>
+          <p className="text-sm text-gray-600 mb-6">Conditionnez les brassins en fermentation prêts à être embouteillés/mis en fût.</p>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Brassins en fermentation</h3>
+              {fermentingBatches.length === 0 ? (
+                <p className="text-xs text-gray-500">Aucun brassin en fermentation.</p>
+              ) : (
+                <div className="space-y-2">
+                  {fermentingBatches.map((b) => (
+                    <button key={b.id} onClick={() => setPackageBatchId(b.id)}
+                      className={`w-full text-left rounded px-3 py-2 border ${packageBatchId === b.id ? 'bg-denim/10 border-denim' : 'border-gray-200 hover:bg-gray-100'}`}>
+                      <div className="font-medium">{b.name}</div>
+                      <div className="text-xs text-gray-500">Volume prévu: {b.plannedVolume != null ? `${Number(b.plannedVolume)} ${b.plannedVolumeUnit}` : '—'}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Saisie du volume réel</h3>
+              {packageBatchId ? (
+                <>
+                  <div className="mb-3">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Volume réel (L)</label>
+                    <input type="number" step="0.01" className="w-full border rounded px-3 py-2 text-sm"
+                      value={packageActualVolume} onChange={(e) => setPackageActualVolume(e.target.value)} />
+                  </div>
+                  <button onClick={doPackage} disabled={!packageActualVolume}
+                    className="bg-[#4a7c3f] text-white rounded px-4 py-2 text-sm font-semibold hover:bg-[#4a7c3f]/90 disabled:opacity-50">
+                    Confirmer le conditionnement
+                  </button>
+                  <button onClick={() => { setPackageBatchId(null); setPackageActualVolume(''); }}
+                    className="mt-2 text-xs text-gray-500 underline hover:text-gray-700">Annuler</button>
+                </>
+              ) : (
+                <p className="text-xs text-gray-500">Sélectionnez un brassin à conditionner.</p>
+              )}
+            </div>
+          </div>
+
+          {packageError && <p className="mt-3 text-sm text-red-600">{packageError}</p>}
+        </section>
+      )}
+
+      {tab === TABS[5] && (
+        <section className="bg-white rounded-xl shadow p-6">
+          <h2 className="text-lg font-semibold mb-4">CIP & maintenance</h2>
+          <p className="text-sm text-gray-600 mb-6">Modifiez le statut d'une cuve : nettoyage, maintenance ou remise en service.</p>
+
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Grille des cuves</h3>
+              <div className="space-y-2">
+                {vessels.map((v) => {
+                  const [label, cls] = VESSEL_STATUS[v.status] ?? [v.status, 'bg-gray-400'];
+                  const b = batchOf(v);
+                  return (
+                    <button key={v.id} onClick={() => { setCipVesselId(v.id); setCipStatus(v.status as any); }}
+                      className={`w-full text-left rounded px-3 py-2 border ${cipVesselId === v.id ? 'bg-denim/10 border-denim' : 'border-gray-200 hover:bg-gray-100'}`}>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-medium">{v.name}</div>
+                          <div className="text-xs text-gray-500">{v.type} • {v.capacity} {v.capacityUnit}</div>
+                          {b && <div className="text-xs text-orange-600 mt-1">Occupée par {b.name}</div>}
+                        </div>
+                        <Pill cls={cls}>{label}</Pill>
+                      </div>
+                    </button>
+                  );
+                })}
+                {vessels.length === 0 && <p className="text-xs text-gray-500">Aucune cuve.</p>}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-lg p-4 border border-gray-200">
+              <h3 className="text-sm font-semibold mb-3">Changement de statut</h3>
+              {cipVesselId ? (
+                <>
+                  <div className="mb-3">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Cuve sélectionnée</label>
+                    <div className="text-sm font-medium">{vessels.find((v) => v.id === cipVesselId)?.name}</div>
+                  </div>
+                  <div className="mb-3">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Nouveau statut</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['cleaning', 'maintenance', 'available'] as const).map((s) => {
+                        const [label] = VESSEL_STATUS[s] ?? [s, ''];
+                        const isDisabled = vessels.some((v) => v.id === cipVesselId && v.status === 'occupied' && s !== 'available');
+                        return (
+                          <button key={s} onClick={() => setCipStatus(s)}
+                            disabled={isDisabled}
+                            className={`rounded px-3 py-2 text-sm border ${cipStatus === s ? 'bg-denim text-white border-denim' : 'border-gray-200 bg-white hover:bg-gray-50'}${isDisabled ? ' opacity-50 cursor-not-allowed' : ''}`}>
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {vessels.some((v) => v.id === cipVesselId && v.status === 'occupied') && (
+                      <p className="mt-2 text-xs text-orange-600">Cette cuve est occupée par un brassin actif. Seul le passage en « Libre » est autorisé.</p>
+                    )}
+                  </div>
+                  <button onClick={doCip} disabled={!cipVesselId}
+                    className="bg-denim text-white rounded px-4 py-2 text-sm font-semibold hover:bg-denim/90 disabled:opacity-50">
+                    Appliquer
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-gray-500">Sélectionnez une cuve dans la grille.</p>
+              )}
+            </div>
+          </div>
+
+          {cipError && <p className="mt-3 text-sm text-red-600">{cipError}</p>}
+        </section>
+      )}
+
+      {tab === TABS[6] && (
+        <section className="bg-white rounded-xl shadow p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold">Alertes de déviation</h2>
+            {alertsLoading && <span className="text-xs text-gray-500">Chargement…</span>}
+          </div>
+          <p className="text-sm text-gray-600 mb-6">Déviations actives sur les brassins en brassage/fermentation (comparaison relevé vs cible de la recette figée).</p>
+
+          {alerts.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              <p className="text-sm">Aucune déviation active.</p>
+            </div>
+          ) : (
+            <div className="-space-y-px">
+              <div className="bg-gray-100 border-b border-gray-200">
+                <div className="grid md:grid-cols-4 text-xs font-semibold text-gray-500 uppercase px-4 py-3">
+                  <div>Brassin</div>
+                  <div>Variable</div>
+                  <div>Cible → Mesuré</div>
+                  <div>Sévérité</div>
+                </div>
+              </div>
+              {alerts.map((a) => (
+                <div key={`${a.batch.id}-${a.variable}`} className="border-b border-gray-200 hover:bg-gray-50 cursor-pointer group">
+                  <div className="grid md:grid-cols-4 text-sm px-4 py-3">
+                    <div className="font-medium">{a.batch.name}</div>
+                    <div className="text-gray-600">{a.variable}</div>
+                    <div className="text-gray-700">{a.cible} → {a.valeur} <span className="text-xs text-gray-400">({a.ecart > 0 ? '+' : ''}{a.ecart}%)</span></div>
+                    <div>
+                      <span className={`px-2 py-1 rounded-full text-xs font-bold ${a.severite === 'out' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>
+                        {a.severite === 'out' ? 'HORS SEUIL' : 'ATTENTION'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </main>
   );

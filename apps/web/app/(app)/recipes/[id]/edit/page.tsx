@@ -7,7 +7,7 @@ import {
   draftOf, fmtDuration, ingredientsOf, stagesOf, subTypeToCategory, uid, useRecipeSettings, userId,
 } from '@/lib/recipe';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 const CATEGORIES: Category[] = ['Grains', 'Houblons', 'Levures', 'Autres'];
 
 type Form = {

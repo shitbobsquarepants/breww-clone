@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('owner@test.com');

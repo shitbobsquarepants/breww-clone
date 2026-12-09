@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -25,6 +26,12 @@ export class TenantsService {
     ownerEmail: string;
     ownerPassword: string;
   }) {
+    // Bootstrap guard: only allow creating the first tenant anonymously
+    const existing = await this.tenantRepo.count();
+    if (existing > 0) {
+      throw new ForbiddenException('Tenant already initialized. Tenant creation requires authentication.');
+    }
+
     return this.dataSource.transaction(async manager => {
       const tenant = manager.create(Tenant, {
         name: data.name,

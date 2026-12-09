@@ -1,4 +1,4 @@
-const API = 'http://localhost:3001/api/v1';
+import { API } from './api';
 
 /** Appel API authentifié. Retourne { ok, data, error } sans jamais lever pour une erreur HTTP. */
 export async function api<T = any>(path: string, init?: { method?: string; body?: unknown }): Promise<{ ok: boolean; data: T | null; error: string }> {

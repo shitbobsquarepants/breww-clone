@@ -138,14 +138,39 @@ export class ProductionController {
     return this.productionService.addReading(id, tenantId, reading);
   }
 
+  @Post('batches/:id/transfer')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async transferBatch(
+    @Param('id') id: string,
+    @Tenant() tenantId: string,
+    @Body('vesselId') vesselId: string,
+  ) {
+    return this.productionService.transferBatch(id, tenantId, { vesselId });
+  }
+
   @Post('batches/:id/package')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
   async packageBatch(
     @Param('id') id: string,
     @Tenant() tenantId: string,
-    @Body() data: any,
+    @Body() data: { actualVolume?: number },
   ) {
     return this.productionService.packageBatch(id, tenantId, data);
+  }
+
+  @Get('alertes')
+  async getAlertes(@Tenant() tenantId: string) {
+    return this.productionService.getAlertes(tenantId);
+  }
+
+  @Post('vessels/:id/status')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async setVesselStatus(
+    @Param('id') vesselId: string,
+    @Tenant() tenantId: string,
+    @Body('status') status: 'cleaning' | 'maintenance' | 'available',
+  ) {
+    return this.productionService.setVesselStatus(tenantId, vesselId, status);
   }
 
   // --- Vessels ---

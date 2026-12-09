@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 
 type Recipe = { id: string; name: string };
 type Batch = { id: string; name: string; status: string; plannedVolume: string | null; plannedVolumeUnit: string | null; recipeId: string; readings: any[] };

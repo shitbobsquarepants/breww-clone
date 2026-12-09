@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import Gauge from '@/components/Gauge';
 import { Action, KIND_SHORT, StockItemLite, convertQty, STAGE_TYPE_LABEL, detailsOf, draftOf, fmtDuration, ingredientsOf, stagesOf, uid } from '@/lib/recipe';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 const slugify = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const base = (q: number, u: string): [number, string] => (u === 'g' ? [q / 1000, 'kg'] : u === 'mL' ? [q / 1000, 'L'] : [q, u]);

@@ -241,26 +241,29 @@ export class ProductionService {
     batch.brewSheet = { ...sheet, consumed };
   }
 
-  private async setVesselStatus(tenantId: string, vesselId: string | null | undefined, status: 'available' | 'occupied') {
-    if (!vesselId) return;
-    await this.vesselRepo.update({ id: vesselId, tenantId }, { status });
-  }
-
   async fermentBatch(id: string, tenantId: string, vesselId?: string) {
-    const batch = await this.getBatch(id, tenantId);
-    if (batch.status !== 'brewing') {
-      throw new ConflictException('Batch must be brewing');
-    }
-    if (vesselId && vesselId !== batch.vesselId) {
-      const vessel = await this.vesselRepo.findOne({ where: { id: vesselId, tenantId } });
-      if (!vessel) throw new NotFoundException('Vessel not found');
-      if (vessel.status !== 'available') throw new ConflictException('Vessel is not available');
-      await this.setVesselStatus(tenantId, batch.vesselId, 'available');
-      await this.setVesselStatus(tenantId, vesselId, 'occupied');
-      batch.vesselId = vesselId;
-    }
-    batch.status = 'fermenting';
-    return this.batchRepo.save(batch);
+    return this.dataSource.transaction(async (manager) => {
+      const batch = await manager.getRepository(Batch).findOne({ where: { id, tenantId } });
+      if (!batch) throw new NotFoundException('Batch not found');
+      if (batch.status !== 'brewing') {
+        throw new ConflictException('Batch must be brewing');
+      }
+      if (vesselId && vesselId !== batch.vesselId) {
+        const vessel = await manager.getRepository(Vessel).findOne({
+          where: { id: vesselId, tenantId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!vessel) throw new NotFoundException('Vessel not found');
+        if (vessel.status !== 'available') throw new ConflictException('Vessel is not available');
+        if (batch.vesselId) {
+          await manager.getRepository(Vessel).update({ id: batch.vesselId, tenantId }, { status: 'available' });
+        }
+        await manager.getRepository(Vessel).update({ id: vesselId, tenantId }, { status: 'occupied' });
+        batch.vesselId = vesselId;
+      }
+      batch.status = 'fermenting';
+      return manager.getRepository(Batch).save(batch);
+    });
   }
 
   async addReading(id: string, tenantId: string, reading: any) {
@@ -269,15 +272,157 @@ export class ProductionService {
     return this.batchRepo.save(batch);
   }
 
-  async packageBatch(id: string, tenantId: string, data: any) {
+  async transferBatch(id: string, tenantId: string, data: { vesselId: string }) {
+    return this.dataSource.transaction(async (em) => {
+      const batch = await em.findOne(Batch, { where: { id, tenantId } });
+      if (!batch) throw new NotFoundException('Batch not found');
+      if (batch.status !== 'brewing' && batch.status !== 'fermenting') {
+        throw new ConflictException('Le brassin doit être en brassage ou fermentation pour être transféré');
+      }
+
+      const targetVessel = await em.findOne(Vessel, {
+        where: { id: data.vesselId, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!targetVessel) throw new NotFoundException('Cuve cible introuvable');
+      if (targetVessel.status !== 'available') {
+        throw new ConflictException('La cuve cible n\'est pas disponible');
+      }
+
+      // Vérifie le conflit via checkVesselConflict (réutilisation de la méthode existante)
+      const conflict = await this.checkVesselConflict(tenantId, data.vesselId, new Date(), new Date());
+      if (conflict) {
+        throw new ConflictException('La cuve cible est déjà occupée');
+      }
+
+      const oldVesselId = batch.vesselId;
+      let oldVesselName: string | null = null;
+
+      // Libère l'ancienne cuve
+      if (oldVesselId) {
+        const oldVessel = await em.findOne(Vessel, { where: { id: oldVesselId, tenantId } });
+        if (oldVessel) {
+          oldVesselName = oldVessel.name;
+          await em.getRepository(Vessel).update({ id: oldVesselId, tenantId }, { status: 'available' });
+        }
+      }
+
+      // Occupe la nouvelle cuve
+      await em.getRepository(Vessel).update({ id: data.vesselId, tenantId }, { status: 'occupied' });
+      batch.vesselId = data.vesselId;
+
+      // Journalise l'événement horodaté dans batch.brewSheet
+      const sheet: any = batch.brewSheet || {};
+      const events: any[] = Array.isArray(sheet.events) ? sheet.events : [];
+      events.push({
+        type: 'transfer',
+        fromVesselId: oldVesselId,
+        toVesselId: data.vesselId,
+        fromVesselName: oldVesselName,
+        toVesselName: targetVessel.name,
+        at: new Date().toISOString(),
+      });
+      batch.brewSheet = { ...sheet, events };
+
+      return em.getRepository(Batch).save(batch);
+    });
+  }
+
+  async packageBatch(id: string, tenantId: string, data: { actualVolume?: number }) {
     const batch = await this.getBatch(id, tenantId);
     if (batch.status !== 'fermenting' && batch.status !== 'brewing') {
       throw new ConflictException('Batch must be fermenting or brewing before packaging');
     }
+
+    // Passe la cuve en 'cleaning' puis 'available'
+    if (batch.vesselId) {
+      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'cleaning' });
+      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'available' });
+    }
+
     batch.status = 'packaged';
     batch.finishedAt = new Date();
-    await this.setVesselStatus(tenantId, batch.vesselId, 'available');
+    if (data.actualVolume != null) {
+      batch.actualVolume = data.actualVolume;
+      batch.actualVolumeUnit = batch.plannedVolumeUnit;
+    }
+
     return this.batchRepo.save(batch);
+  }
+
+  async getAlertes(tenantId: string) {
+    const batches = await this.batchRepo.find({
+      where: { tenantId, status: ['brewing', 'fermenting'] as any },
+    });
+
+    const alertes: any[] = [];
+
+    for (const batch of batches) {
+      const recipe = await this.recipeRepo.findOne({ where: { id: batch.recipeId, tenantId } });
+      if (!recipe) continue;
+
+      const steps: any[] = recipe.steps || [];
+      const readingActions: any[] = [];
+      for (const step of steps) {
+        for (const action of step.actions || []) {
+          if (action.type === 'density' || action.type === 'ph' || action.type === 'temperature') {
+            readingActions.push({ ...action, stepName: step.name });
+          }
+        }
+      }
+
+      const readings: any[] = batch.readings || [];
+      for (const action of readingActions) {
+        const relevantReadings = readings.filter((r: any) => r.type === action.type);
+        if (relevantReadings.length === 0) continue;
+
+        const latest = relevantReadings[relevantReadings.length - 1];
+        const cible = action.target;
+        const valeur = latest.value;
+
+        if (cible == null || cible === 0) continue;
+
+        // Tolérance par défaut : warn à 5%, out à 10% de déviation
+        const deviation = Math.abs((valeur - cible) / cible);
+
+        let severite: 'warn' | 'out' | null = null;
+        if (deviation > 0.10) {
+          severite = 'out';
+        } else if (deviation > 0.05) {
+          severite = 'warn';
+        }
+
+        if (severite) {
+          alertes.push({
+            batch: { id: batch.id, name: batch.name, status: batch.status, vesselId: batch.vesselId },
+            step: action.stepName,
+            variable: action.type,
+            cible,
+            valeur,
+            severite,
+            ecart: Number(((valeur - cible) / cible * 100).toFixed(2)),
+          });
+        }
+      }
+    }
+
+    return alertes;
+  }
+
+  async setVesselStatus(tenantId: string, vesselId: string, status: 'cleaning' | 'maintenance' | 'available') {
+    const vessel = await this.vesselRepo.findOne({ where: { id: vesselId, tenantId } });
+    if (!vessel) throw new NotFoundException('Vessel not found');
+
+    // Refusé si occupée par un brassin actif
+    const activeBatch = await this.batchRepo.findOne({
+      where: { vesselId, tenantId, status: ['brewing', 'fermenting'] as any },
+    });
+    if (activeBatch && status !== 'available') {
+      throw new ConflictException(`Impossible : la cuve est occupée par le brassin actif « ${activeBatch.name} »`);
+    }
+
+    await this.vesselRepo.update({ id: vesselId, tenantId }, { status });
+    return this.vesselRepo.findOne({ where: { id: vesselId, tenantId } });
   }
 
   // --- Vessels ---

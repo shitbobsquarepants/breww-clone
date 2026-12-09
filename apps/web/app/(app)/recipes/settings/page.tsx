@@ -5,7 +5,7 @@ import {
   useRecipeSettings, validateFormula,
 } from '@/lib/recipe';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 const TABS: [string, string][] = [['input', 'Variables de saisie'], ['calc', 'Variables calculées'], ['stages', "Types d'étape"], ['swap', "Remplacement d'ingrédient en masse"]];
 const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');

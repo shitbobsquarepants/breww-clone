@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { defaultDetails, detailsOf, draftOf, stagesOf } from '@/lib/recipe';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 const slugify = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const STATUS: Record<string, [string, string]> = {

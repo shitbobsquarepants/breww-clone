@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 
 type Reading = { type: 'density' | 'ph' | 'temperature'; value: number; unit: string; takenAt: string };
 type Batch = { id: string; name: string; status: string; readings: Reading[] };

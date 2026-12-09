@@ -674,3 +674,4 @@ Je me connecte dans le navigateur.
 ### Fichiers référencés
 - UI_SPEC.md — spécifications détaillées des onglets et design
 - package.json apps/web — dépendances déjà installées (inclut lucide-react 0.371.0)
+

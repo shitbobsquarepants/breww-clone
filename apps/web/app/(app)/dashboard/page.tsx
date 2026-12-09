@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 
 type Lot = { lotId: string; totalCost: number; totalQuantity: number; costPerUnit: number | null };
 

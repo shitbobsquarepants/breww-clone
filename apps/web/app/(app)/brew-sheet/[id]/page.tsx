@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Action, Stage, computeCalc, deviation, stagesOf, useRecipeSettings, userId } from '@/lib/recipe';
 
-const API = 'http://localhost:3001/api/v1';
+import { API } from '@/lib/api';
 const DEV: Record<string, [string, string]> = { ok: ['Dans la cible', 'bg-[#4a7c3f]'], warn: ['Alerte', 'bg-[#d08a14]'], out: ['Hors spec', 'bg-[#c0392b]'] };
 
 export default function BrewSheet() {

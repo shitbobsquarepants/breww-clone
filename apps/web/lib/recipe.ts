@@ -152,7 +152,8 @@ export function ingredientsOf(stages: Stage[]) {
 
 // ---------- Réglages de recettes (persistés par tenant côté API) ----------
 import { useEffect as useEffectRS, useState as useStateRS } from 'react';
-export const SETTINGS_API = 'http://localhost:3001/api/v1';
+import { API } from './api';
+const SETTINGS_API = API;
 type SettingKind = 'input_variables' | 'calculated_variables' | 'stage_types';
 let settingsLoaded: Promise<void> | null = null;
 
