@@ -5,6 +5,14 @@ import { StockItem, StockBatch, StockMovement, Supplier, StockLocation, Inventor
 
 const TYPES = ['ingredient', 'packaging', 'cleaning', 'other'];
 const UNITS = ['kg', 'g', 'L', 'mL', 'hL', 'unit'];
+const DIM: Record<string, [string, number]> = { kg: ['mass', 1], g: ['mass', 0.001], L: ['vol', 1], mL: ['vol', 0.001], hL: ['vol', 100], unit: ['unit', 1] };
+/** Convertit une quantité entre unités compatibles (kg/g, L/mL/hL, unit). null si incompatibles. */
+export function convertQty(q: number, from: string, to: string): number | null {
+  const a = DIM[from], b = DIM[to];
+  if (!a || !b || a[0] !== b[0]) return null;
+  return (q * a[1]) / b[1];
+}
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
 const n = (v: unknown) => (v === '' || v == null ? NaN : Number(String(v).replace(',', '.')));
 
 @Injectable()
@@ -105,18 +113,39 @@ export class InventoryService {
     });
   }
 
-  async consumeFifo(em: EntityManager, tenantId: string, itemId: string, qty: number, kind: string, reason: string | null, userId: string | null) {
+  /** Consomme en FIFO (péremption la plus proche d'abord). Échoue si le stock est insuffisant. Retourne les lots touchés. */
+  async consumeFifo(
+    em: EntityManager, tenantId: string, itemId: string, qty: number, kind: string, reason: string | null, userId: string | null, brewBatchId: string | null = null,
+  ): Promise<Array<{ batchId: string; qty: number }>> {
     const list = await em.find(StockBatch, { where: { tenantId, stockItemId: itemId }, order: { expiryDate: 'ASC', createdAt: 'ASC' } });
     const live = list.filter((b) => b.quantity > 0);
-    if (live.reduce((s, b) => s + b.quantity, 0) < qty) throw new BadRequestException('Insufficient stock');
+    if (round3(live.reduce((s, b) => s + b.quantity, 0)) < qty) throw new BadRequestException('Insufficient stock');
     let left = qty;
+    const allocations: Array<{ batchId: string; qty: number }> = [];
     for (const b of live) {
       if (left <= 0) break;
       const take = Math.min(b.quantity, left);
-      b.quantity = Math.round((b.quantity - take) * 1000) / 1000;
-      left = Math.round((left - take) * 1000) / 1000;
+      b.quantity = round3(b.quantity - take);
+      left = round3(left - take);
       await em.save(b);
-      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: -take, kind, reason, userId }));
+      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: -take, kind, reason, userId, brewBatchId }));
+      allocations.push({ batchId: b.id, qty: take });
+    }
+    return allocations;
+  }
+
+  /** Restitue une consommation (annulation) dans les lots d'origine ; recrée un lot si l'original a disparu. */
+  async restore(
+    em: EntityManager, tenantId: string, itemId: string, allocations: Array<{ batchId: string; qty: number }>, reason: string, userId: string | null, brewBatchId: string | null,
+  ) {
+    for (const al of allocations) {
+      let b = await em.findOne(StockBatch, { where: { id: al.batchId, tenantId, stockItemId: itemId } });
+      if (b) { b.quantity = round3(b.quantity + al.qty); await em.save(b); }
+      else {
+        const item = await em.findOne(StockItem, { where: { id: itemId, tenantId } });
+        b = await em.save(em.create(StockBatch, { tenantId, stockItemId: itemId, quantity: al.qty, costPerUnit: item?.costPerUnit ?? 0 }));
+      }
+      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: al.qty, kind: 'consumption', reason, userId, brewBatchId }));
     }
   }
 

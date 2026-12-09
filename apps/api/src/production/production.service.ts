@@ -5,7 +5,9 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
+import { InventoryService, convertQty } from '../inventory/inventory.service';
+import { StockItem } from '../inventory/inventory.entity';
 import { RecipeSetting } from './recipe-setting.entity';
 import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
 import { convertUoM } from '@breww/shared';
@@ -19,6 +21,7 @@ export class ProductionService {
     @InjectRepository(Batch) private batchRepo: Repository<Batch>,
     @InjectRepository(Vessel) private vesselRepo: Repository<Vessel>,
     private dataSource: DataSource,
+    private inventory: InventoryService,
   ) {}
 
   // --- Recipes ---
@@ -177,13 +180,65 @@ export class ProductionService {
     return this.batchRepo.save(batch);
   }
 
-  async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>) {
+  async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
     const ALLOWED_SHEET_KEYS = ['stages', 'done', 'skipped', 'notes'];
-    const batch = await this.getBatch(id, tenantId);
-    const clean: Record<string, unknown> = {};
-    for (const k of ALLOWED_SHEET_KEYS) if (k in patch) clean[k] = patch[k];
-    batch.brewSheet = { ...(batch.brewSheet || {}), ...clean };
-    return this.batchRepo.save(batch);
+    return this.dataSource.transaction(async (em) => {
+      const batch = await em.findOne(Batch, { where: { id, tenantId } });
+      if (!batch) throw new NotFoundException('Batch not found');
+      const clean: Record<string, unknown> = {};
+      for (const k of ALLOWED_SHEET_KEYS) if (k in patch) clean[k] = patch[k];
+      batch.brewSheet = { ...(batch.brewSheet || {}), ...clean };
+      if ('done' in clean || 'skipped' in clean || 'stages' in clean) await this.reconcileConsumption(em, batch, tenantId, userId);
+      return em.save(batch);
+    });
+  }
+
+  /**
+   * Aligne le stock sur la brew sheet : chaque ingrédient lié à un stock item, coché et non passé, est déduit (FIFO) une seule fois ;
+   * décoché ou passé, il est restitué. Quantités mises à l'échelle du volume planifié du brassin. Tout est annulé si une ligne échoue.
+   */
+  private async reconcileConsumption(em: EntityManager, batch: Batch, tenantId: string, userId: string | null) {
+    const sheet: any = batch.brewSheet || {};
+    const stages: any[] = Array.isArray(sheet.stages) ? sheet.stages : [];
+    const done = sheet.done ?? {};
+    const skipped = sheet.skipped ?? {};
+    const consumed: Record<string, any> = { ...(sheet.consumed ?? {}) };
+
+    const want = new Map<string, any>();
+    for (const s of stages) for (const a of s.actions ?? []) {
+      if (a.kind === 'ingredient' && a.stockItemId && done[a.id] && !skipped[a.id]) want.set(a.id, a);
+    }
+
+    for (const [aid, c] of Object.entries(consumed)) {
+      if (want.has(aid)) continue;
+      await this.inventory.restore(em, tenantId, c.stockItemId, c.allocations ?? [], `Annulation — brassin ${batch.name}`, userId, batch.id);
+      delete consumed[aid];
+    }
+
+    let factor = 1;
+    const recipe = await em.findOne(Recipe, { where: { id: batch.recipeId, tenantId } });
+    const baseHl = Number((recipe?.specifications as any)?.details?.batchSizeHl);
+    const planned = batch.plannedVolume != null ? Number(batch.plannedVolume) : NaN;
+    if (baseHl > 0 && planned > 0) factor = (batch.plannedVolumeUnit === 'hL' ? planned : planned / 100) / baseHl;
+
+    for (const [aid, a] of want) {
+      if (consumed[aid]) continue;
+      const item = await em.findOne(StockItem, { where: { id: a.stockItemId, tenantId } });
+      if (!item) throw new ConflictException(`Stock item introuvable pour « ${a.label} »`);
+      const q = convertQty(Number(a.quantity ?? 0) * factor, a.unit, item.unit);
+      if (q == null) throw new BadRequestException(`Unité incompatible pour « ${item.name} » (${a.unit} → ${item.unit})`);
+      const qty = Math.round(q * 1000) / 1000;
+      if (qty <= 0) continue;
+      let allocations: Array<{ batchId: string; qty: number }>;
+      try {
+        allocations = await this.inventory.consumeFifo(em, tenantId, item.id, qty, 'consumption', `Brassin ${batch.name} — ${a.label}`, userId, batch.id);
+      } catch (e: any) {
+        if (e?.message === 'Insufficient stock') throw new ConflictException(`Stock insuffisant pour « ${item.name} » : besoin de ${qty} ${item.unit}`);
+        throw e;
+      }
+      consumed[aid] = { stockItemId: item.id, name: item.name, quantity: qty, unit: item.unit, allocations };
+    }
+    batch.brewSheet = { ...sheet, consumed };
   }
 
   private async setVesselStatus(tenantId: string, vesselId: string | null | undefined, status: 'available' | 'occupied') {

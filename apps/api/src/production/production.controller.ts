@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { ProductionService } from './production.service';
 import { AuthGuard } from '../common/guards/auth.guard';
-import { Tenant } from '../common/decorators/tenant.decorator';
+import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { TenantRole } from '@breww/shared';
 
@@ -112,9 +112,10 @@ export class ProductionController {
   async updateBrewSheet(
     @Param('id') id: string,
     @Tenant() tenantId: string,
+    @CurrentUser() user: any,
     @Body() patch: Record<string, unknown>,
   ) {
-    return this.productionService.updateBrewSheet(id, tenantId, patch ?? {});
+    return this.productionService.updateBrewSheet(id, tenantId, patch ?? {}, user?.userId ?? null);
   }
 
   @Post('batches/:id/ferment')

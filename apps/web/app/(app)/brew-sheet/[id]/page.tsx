@@ -18,6 +18,7 @@ export default function BrewSheet() {
   const [post, setPost] = useState(false);
   const [stageId, setStageId] = useState('');
   const [error, setError] = useState('');
+  const [consumed, setConsumed] = useState<Record<string, { quantity: number; unit: string }>>({});
 
   const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 
@@ -39,14 +40,24 @@ export default function BrewSheet() {
       await post_('brew-sheet', { stages: st });
     }
     setStages(st);
-    setDone(sheet.done ?? {}); setSkipped(sheet.skipped ?? {}); setNotes(sheet.notes ?? {});
+    setDone(sheet.done ?? {}); setSkipped(sheet.skipped ?? {}); setNotes(sheet.notes ?? {}); setConsumed(sheet.consumed ?? {});
     setStageId((cur) => cur || st.find((s) => s.type === 'brewing')?.id || st[0]?.id || '');
   }
   useEffect(() => { load().catch(() => setError('API injoignable')); }, []);
 
   async function save(patch: any) {
     const res = await post_('brew-sheet', patch);
-    if (!res.ok) setError(`Enregistrement impossible (${res.status})`);
+    if (res.ok) {
+      const b = await res.json().catch(() => null);
+      setConsumed(b?.brewSheet?.consumed ?? {});
+      setError('');
+      return true;
+    }
+    let msg = `Enregistrement impossible (${res.status})`;
+    try { const j = await res.json(); if (j?.message) msg = Array.isArray(j.message) ? j.message.join(', ') : j.message; } catch { /* message générique */ }
+    await load();
+    setError(msg);
+    return false;
   }
   const tick = (aid: string, v: boolean) => { const n = { ...done, [aid]: v }; setDone(n); save({ done: n }); };
   const skip = (aid: string) => { const n = { ...skipped, [aid]: true }; setSkipped(n); save({ skipped: n }); };
@@ -117,6 +128,8 @@ export default function BrewSheet() {
                     <div className={finished ? 'line-through text-gray-400' : 'font-medium'}>
                       {a.kind === 'ingredient' && `Ajouter ${a.quantity} ${a.unit} de ${a.label}`}
                       {a.kind === 'ingredient' && <span className="text-xs text-gray-500 ml-2 no-underline">à {a.minute} min</span>}
+                      {consumed[a.id] && <span className="ml-2 text-xs bg-[#4a7c3f] text-white rounded px-2 py-0.5 no-underline inline-block">Déduit du stock : {consumed[a.id].quantity} {consumed[a.id].unit}</span>}
+                      {a.kind === 'ingredient' && a.stockItemId && !consumed[a.id] && <span className="ml-2 text-xs text-gray-400">lié au stock</span>}
                       {a.kind === 'check' && a.label}
                       {a.kind === 'reading' && a.label}
                       {a.kind === 'note' && a.label}

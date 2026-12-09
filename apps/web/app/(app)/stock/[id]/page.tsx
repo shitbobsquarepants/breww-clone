@@ -95,7 +95,7 @@ export default function StockItemPage() {
           <tbody>
             {it.movements.map((m: any) => (
               <tr key={m.id} className="border-b last\:border-0"><td className="p-3">{new Date(m.createdAt).toLocaleString('fr-FR')}</td><td>{KIND[m.kind] ?? m.kind}</td>
-                <td className={m.delta < 0 ? 'text-[#c0392b]' : 'text-[#4a7c3f]'}>{m.delta > 0 ? '+' : ''}{fmtQty(m.delta)} {it.unit}</td><td>{m.reason ?? '—'}</td></tr>
+                <td className={m.delta < 0 ? 'text-[#c0392b]' : 'text-[#4a7c3f]'}>{m.delta > 0 ? '+' : ''}{fmtQty(m.delta)} {it.unit}</td><td>{m.reason ?? '—'}{m.brewBatchId && <a href={`/brew-sheet/${m.brewBatchId}`} className="underline ml-2 text-xs">voir le brassin</a>}</td></tr>
             ))}
             {it.movements.length === 0 && <tr><td colSpan={4} className="p-4 text-gray-400">Aucun mouvement.</td></tr>}
           </tbody>

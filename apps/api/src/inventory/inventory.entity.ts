@@ -67,6 +67,8 @@ export class StockMovement {
   @Column({ type: 'varchar', length: 20 }) declare kind: string;
   @Column({ type: 'text', nullable: true }) declare reason: string | null;
   @Column({ type: 'uuid', nullable: true }) declare userId: string | null;
+  /** Brassin à l'origine du mouvement (consommation / annulation) */
+  @Column({ type: 'uuid', nullable: true }) declare brewBatchId: string | null;
   @CreateDateColumn() declare createdAt: Date;
 }
 

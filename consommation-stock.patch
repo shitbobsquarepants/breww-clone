@@ -1,0 +1,278 @@
+diff --git a/apps/api/src/inventory/inventory.entity.ts b/apps/api/src/inventory/inventory.entity.ts
+index 4234bbf..fe41951 100644
+--- a/apps/api/src/inventory/inventory.entity.ts
++++ b/apps/api/src/inventory/inventory.entity.ts
+@@ -67,6 +67,8 @@ export class StockMovement {
+   @Column({ type: 'varchar', length: 20 }) declare kind: string;
+   @Column({ type: 'text', nullable: true }) declare reason: string | null;
+   @Column({ type: 'uuid', nullable: true }) declare userId: string | null;
++  /** Brassin à l'origine du mouvement (consommation / annulation) */
++  @Column({ type: 'uuid', nullable: true }) declare brewBatchId: string | null;
+   @CreateDateColumn() declare createdAt: Date;
+ }
+ 
+diff --git a/apps/api/src/inventory/inventory.service.ts b/apps/api/src/inventory/inventory.service.ts
+index cd12a86..b216d2a 100644
+--- a/apps/api/src/inventory/inventory.service.ts
++++ b/apps/api/src/inventory/inventory.service.ts
+@@ -5,6 +5,14 @@ import { StockItem, StockBatch, StockMovement, Supplier, StockLocation, Inventor
+ 
+ const TYPES = ['ingredient', 'packaging', 'cleaning', 'other'];
+ const UNITS = ['kg', 'g', 'L', 'mL', 'hL', 'unit'];
++const DIM: Record<string, [string, number]> = { kg: ['mass', 1], g: ['mass', 0.001], L: ['vol', 1], mL: ['vol', 0.001], hL: ['vol', 100], unit: ['unit', 1] };
++/** Convertit une quantité entre unités compatibles (kg/g, L/mL/hL, unit). null si incompatibles. */
++export function convertQty(q: number, from: string, to: string): number | null {
++  const a = DIM[from], b = DIM[to];
++  if (!a || !b || a[0] !== b[0]) return null;
++  return (q * a[1]) / b[1];
++}
++const round3 = (x: number) => Math.round(x * 1000) / 1000;
+ const n = (v: unknown) => (v === '' || v == null ? NaN : Number(String(v).replace(',', '.')));
+ 
+ @Injectable()
+@@ -105,18 +113,39 @@ export class InventoryService {
+     });
+   }
+ 
+-  async consumeFifo(em: EntityManager, tenantId: string, itemId: string, qty: number, kind: string, reason: string | null, userId: string | null) {
++  /** Consomme en FIFO (péremption la plus proche d'abord). Échoue si le stock est insuffisant. Retourne les lots touchés. */
++  async consumeFifo(
++    em: EntityManager, tenantId: string, itemId: string, qty: number, kind: string, reason: string | null, userId: string | null, brewBatchId: string | null = null,
++  ): Promise<Array<{ batchId: string; qty: number }>> {
+     const list = await em.find(StockBatch, { where: { tenantId, stockItemId: itemId }, order: { expiryDate: 'ASC', createdAt: 'ASC' } });
+     const live = list.filter((b) => b.quantity > 0);
+-    if (live.reduce((s, b) => s + b.quantity, 0) < qty) throw new BadRequestException('Insufficient stock');
++    if (round3(live.reduce((s, b) => s + b.quantity, 0)) < qty) throw new BadRequestException('Insufficient stock');
+     let left = qty;
++    const allocations: Array<{ batchId: string; qty: number }> = [];
+     for (const b of live) {
+       if (left <= 0) break;
+       const take = Math.min(b.quantity, left);
+-      b.quantity = Math.round((b.quantity - take) * 1000) / 1000;
+-      left = Math.round((left - take) * 1000) / 1000;
++      b.quantity = round3(b.quantity - take);
++      left = round3(left - take);
+       await em.save(b);
+-      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: -take, kind, reason, userId }));
++      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: -take, kind, reason, userId, brewBatchId }));
++      allocations.push({ batchId: b.id, qty: take });
++    }
++    return allocations;
++  }
++
++  /** Restitue une consommation (annulation) dans les lots d'origine ; recrée un lot si l'original a disparu. */
++  async restore(
++    em: EntityManager, tenantId: string, itemId: string, allocations: Array<{ batchId: string; qty: number }>, reason: string, userId: string | null, brewBatchId: string | null,
++  ) {
++    for (const al of allocations) {
++      let b = await em.findOne(StockBatch, { where: { id: al.batchId, tenantId, stockItemId: itemId } });
++      if (b) { b.quantity = round3(b.quantity + al.qty); await em.save(b); }
++      else {
++        const item = await em.findOne(StockItem, { where: { id: itemId, tenantId } });
++        b = await em.save(em.create(StockBatch, { tenantId, stockItemId: itemId, quantity: al.qty, costPerUnit: item?.costPerUnit ?? 0 }));
++      }
++      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: al.qty, kind: 'consumption', reason, userId, brewBatchId }));
+     }
+   }
+ 
+diff --git a/apps/api/src/production/production.controller.ts b/apps/api/src/production/production.controller.ts
+index c9b7eb6..f49b1bd 100644
+--- a/apps/api/src/production/production.controller.ts
++++ b/apps/api/src/production/production.controller.ts
+@@ -11,7 +11,7 @@ import {
+ } from '@nestjs/common';
+ import { ProductionService } from './production.service';
+ import { AuthGuard } from '../common/guards/auth.guard';
+-import { Tenant } from '../common/decorators/tenant.decorator';
++import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
+ import { Roles } from '../common/decorators/roles.decorator';
+ import { TenantRole } from '@breww/shared';
+ 
+@@ -112,9 +112,10 @@ export class ProductionController {
+   async updateBrewSheet(
+     @Param('id') id: string,
+     @Tenant() tenantId: string,
++    @CurrentUser() user: any,
+     @Body() patch: Record<string, unknown>,
+   ) {
+-    return this.productionService.updateBrewSheet(id, tenantId, patch ?? {});
++    return this.productionService.updateBrewSheet(id, tenantId, patch ?? {}, user?.userId ?? null);
+   }
+ 
+   @Post('batches/:id/ferment')
+diff --git a/apps/api/src/production/production.module.ts b/apps/api/src/production/production.module.ts
+index 74e7c03..c3505d7 100644
+--- a/apps/api/src/production/production.module.ts
++++ b/apps/api/src/production/production.module.ts
+@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
+ import { TypeOrmModule } from '@nestjs/typeorm';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+ import { RecipeSetting } from './recipe-setting.entity';
++import { InventoryModule } from '../inventory/inventory.module';
+ import { ProductionService } from './production.service';
+ import { BeerXMLService } from './beerxml.service';
+ import { BeerXMLController } from './beerxml.controller';
+@@ -9,6 +10,7 @@ import { ProductionController } from './production.controller';
+ 
+ @Module({
+   imports: [
++    InventoryModule,
+     TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeSetting, Batch, Vessel]),
+   ],
+   providers: [ProductionService, BeerXMLService],
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 2fd050c..73b4094 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -5,7 +5,9 @@ import {
+   BadRequestException,
+ } from '@nestjs/common';
+ import { InjectRepository } from '@nestjs/typeorm';
+-import { Repository, DataSource } from 'typeorm';
++import { Repository, DataSource, EntityManager } from 'typeorm';
++import { InventoryService, convertQty } from '../inventory/inventory.service';
++import { StockItem } from '../inventory/inventory.entity';
+ import { RecipeSetting } from './recipe-setting.entity';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+ import { convertUoM } from '@breww/shared';
+@@ -19,6 +21,7 @@ export class ProductionService {
+     @InjectRepository(Batch) private batchRepo: Repository<Batch>,
+     @InjectRepository(Vessel) private vesselRepo: Repository<Vessel>,
+     private dataSource: DataSource,
++    private inventory: InventoryService,
+   ) {}
+ 
+   // --- Recipes ---
+@@ -177,13 +180,65 @@ export class ProductionService {
+     return this.batchRepo.save(batch);
+   }
+ 
+-  async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>) {
++  async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
+     const ALLOWED_SHEET_KEYS = ['stages', 'done', 'skipped', 'notes'];
+-    const batch = await this.getBatch(id, tenantId);
+-    const clean: Record<string, unknown> = {};
+-    for (const k of ALLOWED_SHEET_KEYS) if (k in patch) clean[k] = patch[k];
+-    batch.brewSheet = { ...(batch.brewSheet || {}), ...clean };
+-    return this.batchRepo.save(batch);
++    return this.dataSource.transaction(async (em) => {
++      const batch = await em.findOne(Batch, { where: { id, tenantId } });
++      if (!batch) throw new NotFoundException('Batch not found');
++      const clean: Record<string, unknown> = {};
++      for (const k of ALLOWED_SHEET_KEYS) if (k in patch) clean[k] = patch[k];
++      batch.brewSheet = { ...(batch.brewSheet || {}), ...clean };
++      if ('done' in clean || 'skipped' in clean || 'stages' in clean) await this.reconcileConsumption(em, batch, tenantId, userId);
++      return em.save(batch);
++    });
++  }
++
++  /**
++   * Aligne le stock sur la brew sheet : chaque ingrédient lié à un stock item, coché et non passé, est déduit (FIFO) une seule fois ;
++   * décoché ou passé, il est restitué. Quantités mises à l'échelle du volume planifié du brassin. Tout est annulé si une ligne échoue.
++   */
++  private async reconcileConsumption(em: EntityManager, batch: Batch, tenantId: string, userId: string | null) {
++    const sheet: any = batch.brewSheet || {};
++    const stages: any[] = Array.isArray(sheet.stages) ? sheet.stages : [];
++    const done = sheet.done ?? {};
++    const skipped = sheet.skipped ?? {};
++    const consumed: Record<string, any> = { ...(sheet.consumed ?? {}) };
++
++    const want = new Map<string, any>();
++    for (const s of stages) for (const a of s.actions ?? []) {
++      if (a.kind === 'ingredient' && a.stockItemId && done[a.id] && !skipped[a.id]) want.set(a.id, a);
++    }
++
++    for (const [aid, c] of Object.entries(consumed)) {
++      if (want.has(aid)) continue;
++      await this.inventory.restore(em, tenantId, c.stockItemId, c.allocations ?? [], `Annulation — brassin ${batch.name}`, userId, batch.id);
++      delete consumed[aid];
++    }
++
++    let factor = 1;
++    const recipe = await em.findOne(Recipe, { where: { id: batch.recipeId, tenantId } });
++    const baseHl = Number((recipe?.specifications as any)?.details?.batchSizeHl);
++    const planned = batch.plannedVolume != null ? Number(batch.plannedVolume) : NaN;
++    if (baseHl > 0 && planned > 0) factor = (batch.plannedVolumeUnit === 'hL' ? planned : planned / 100) / baseHl;
++
++    for (const [aid, a] of want) {
++      if (consumed[aid]) continue;
++      const item = await em.findOne(StockItem, { where: { id: a.stockItemId, tenantId } });
++      if (!item) throw new ConflictException(`Stock item introuvable pour « ${a.label} »`);
++      const q = convertQty(Number(a.quantity ?? 0) * factor, a.unit, item.unit);
++      if (q == null) throw new BadRequestException(`Unité incompatible pour « ${item.name} » (${a.unit} → ${item.unit})`);
++      const qty = Math.round(q * 1000) / 1000;
++      if (qty <= 0) continue;
++      let allocations: Array<{ batchId: string; qty: number }>;
++      try {
++        allocations = await this.inventory.consumeFifo(em, tenantId, item.id, qty, 'consumption', `Brassin ${batch.name} — ${a.label}`, userId, batch.id);
++      } catch (e: any) {
++        if (e?.message === 'Insufficient stock') throw new ConflictException(`Stock insuffisant pour « ${item.name} » : besoin de ${qty} ${item.unit}`);
++        throw e;
++      }
++      consumed[aid] = { stockItemId: item.id, name: item.name, quantity: qty, unit: item.unit, allocations };
++    }
++    batch.brewSheet = { ...sheet, consumed };
+   }
+ 
+   private async setVesselStatus(tenantId: string, vesselId: string | null | undefined, status: 'available' | 'occupied') {
+diff --git a/apps/web/app/(app)/brew-sheet/[id]/page.tsx b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+index 55fb583..d634579 100644
+--- a/apps/web/app/(app)/brew-sheet/[id]/page.tsx
++++ b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+@@ -18,6 +18,7 @@ export default function BrewSheet() {
+   const [post, setPost] = useState(false);
+   const [stageId, setStageId] = useState('');
+   const [error, setError] = useState('');
++  const [consumed, setConsumed] = useState<Record<string, { quantity: number; unit: string }>>({});
+ 
+   const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
+ 
+@@ -39,14 +40,24 @@ export default function BrewSheet() {
+       await post_('brew-sheet', { stages: st });
+     }
+     setStages(st);
+-    setDone(sheet.done ?? {}); setSkipped(sheet.skipped ?? {}); setNotes(sheet.notes ?? {});
++    setDone(sheet.done ?? {}); setSkipped(sheet.skipped ?? {}); setNotes(sheet.notes ?? {}); setConsumed(sheet.consumed ?? {});
+     setStageId((cur) => cur || st.find((s) => s.type === 'brewing')?.id || st[0]?.id || '');
+   }
+   useEffect(() => { load().catch(() => setError('API injoignable')); }, []);
+ 
+   async function save(patch: any) {
+     const res = await post_('brew-sheet', patch);
+-    if (!res.ok) setError(`Enregistrement impossible (${res.status})`);
++    if (res.ok) {
++      const b = await res.json().catch(() => null);
++      setConsumed(b?.brewSheet?.consumed ?? {});
++      setError('');
++      return true;
++    }
++    let msg = `Enregistrement impossible (${res.status})`;
++    try { const j = await res.json(); if (j?.message) msg = Array.isArray(j.message) ? j.message.join(', ') : j.message; } catch { /* message générique */ }
++    await load();
++    setError(msg);
++    return false;
+   }
+   const tick = (aid: string, v: boolean) => { const n = { ...done, [aid]: v }; setDone(n); save({ done: n }); };
+   const skip = (aid: string) => { const n = { ...skipped, [aid]: true }; setSkipped(n); save({ skipped: n }); };
+@@ -117,6 +128,8 @@ export default function BrewSheet() {
+                     <div className={finished ? 'line-through text-gray-400' : 'font-medium'}>
+                       {a.kind === 'ingredient' && `Ajouter ${a.quantity} ${a.unit} de ${a.label}`}
+                       {a.kind === 'ingredient' && <span className="text-xs text-gray-500 ml-2 no-underline">à {a.minute} min</span>}
++                      {consumed[a.id] && <span className="ml-2 text-xs bg-[#4a7c3f] text-white rounded px-2 py-0.5 no-underline inline-block">Déduit du stock : {consumed[a.id].quantity} {consumed[a.id].unit}</span>}
++                      {a.kind === 'ingredient' && a.stockItemId && !consumed[a.id] && <span className="ml-2 text-xs text-gray-400">lié au stock</span>}
+                       {a.kind === 'check' && a.label}
+                       {a.kind === 'reading' && a.label}
+                       {a.kind === 'note' && a.label}
+diff --git a/apps/web/app/(app)/stock/[id]/page.tsx b/apps/web/app/(app)/stock/[id]/page.tsx
+index b6a3391..dff4caf 100644
+--- a/apps/web/app/(app)/stock/[id]/page.tsx
++++ b/apps/web/app/(app)/stock/[id]/page.tsx
+@@ -95,7 +95,7 @@ export default function StockItemPage() {
+           <tbody>
+             {it.movements.map((m: any) => (
+               <tr key={m.id} className="border-b last\:border-0"><td className="p-3">{new Date(m.createdAt).toLocaleString('fr-FR')}</td><td>{KIND[m.kind] ?? m.kind}</td>
+-                <td className={m.delta < 0 ? 'text-[#c0392b]' : 'text-[#4a7c3f]'}>{m.delta > 0 ? '+' : ''}{fmtQty(m.delta)} {it.unit}</td><td>{m.reason ?? '—'}</td></tr>
++                <td className={m.delta < 0 ? 'text-[#c0392b]' : 'text-[#4a7c3f]'}>{m.delta > 0 ? '+' : ''}{fmtQty(m.delta)} {it.unit}</td><td>{m.reason ?? '—'}{m.brewBatchId && <a href={`/brew-sheet/${m.brewBatchId}`} className="underline ml-2 text-xs">voir le brassin</a>}</td></tr>
+             ))}
+             {it.movements.length === 0 && <tr><td colSpan={4} className="p-4 text-gray-400">Aucun mouvement.</td></tr>}
+           </tbody>
