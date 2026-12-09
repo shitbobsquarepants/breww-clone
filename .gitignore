@@ -12,3 +12,4 @@ coverage/
 next.config.js
 .vscode/
 .idea/apps/api/src/seed.ts
+apps/web/.next

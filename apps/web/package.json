@@ -10,7 +10,7 @@
   "dependencies": {
     "class-variance-authority": "0.7.0",
     "lucide-react": "0.371.0",
-    "next": "15.0.0",
+    "next": "16.5.1",
     "react": "19.0.0",
     "react-dom": "19.0.0"
   },

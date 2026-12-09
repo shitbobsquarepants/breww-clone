@@ -9,7 +9,8 @@ import {
   Index,
 } from 'typeorm';
 import { Tenant } from './tenant.entity';
-import { TenantRole, TenantRoleValue } from '@breww/shared';
+import { TenantRole } from '@breww/shared';
+import type { TenantRoleValue } from '@breww/shared';
 
 @Entity('tenant_users')
 @Index(['tenantId', 'email'], { unique: true })

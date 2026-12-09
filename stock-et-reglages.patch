@@ -1,0 +1,1974 @@
+diff --git a/apps/api/src/app.module.ts b/apps/api/src/app.module.ts
+index 9c7ea4b..d3c838a 100644
+--- a/apps/api/src/app.module.ts
++++ b/apps/api/src/app.module.ts
+@@ -8,6 +8,7 @@ import { CommonModule } from "./common/common.module";
+ import { ProductionModule } from "./production/production.module";
+ import { FinanceModule } from "./finance/finance.module";
+ import { CustomersModule } from "./customers/customers.module";
++import { InventoryModule } from "./inventory/inventory.module";
+ import { ContainerModule } from "./containers/containers.module";
+ 
+ @Module({
+@@ -43,6 +44,7 @@ import { ContainerModule } from "./containers/containers.module";
+     FinanceModule,
+     CustomersModule,
+     ContainerModule,
++    InventoryModule,
+   ],
+ })
+ export class AppModule {}
+\ No newline at end of file
+diff --git a/apps/api/src/inventory/inventory.controller.ts b/apps/api/src/inventory/inventory.controller.ts
+new file mode 100644
+index 0000000..a72ff0f
+--- /dev/null
++++ b/apps/api/src/inventory/inventory.controller.ts
+@@ -0,0 +1,35 @@
++import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/common';
++import { InventoryService } from './inventory.service';
++import { AuthGuard } from '../common/guards/auth.guard';
++import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
++import { Roles } from '../common/decorators/roles.decorator';
++import { TenantRole } from '@breww/shared';
++
++@Controller('inventory')
++@UseGuards(AuthGuard)
++export class InventoryController {
++  constructor(private s: InventoryService) {}
++
++  @Get('stock-items') items(@Tenant() t: string) { return this.s.listItems(t); }
++  @Get('stock-items/:id') item(@Tenant() t: string, @Param('id') id: string) { return this.s.getItem(t, id); }
++  @Post('stock-items') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  createItem(@Tenant() t: string, @Body() d: any) { return this.s.createItem(t, d); }
++  @Patch('stock-items/:id') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  updateItem(@Tenant() t: string, @Param('id') id: string, @Body() d: any) { return this.s.updateItem(t, id, d); }
++  @Post('stock-items/:id/adjust') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  adjust(@Tenant() t: string, @CurrentUser() u: any, @Param('id') id: string, @Body() d: any) { return this.s.adjust(t, id, d, u?.userId ?? null); }
++
++  @Get('suppliers') suppliers(@Tenant() t: string) { return this.s.listSuppliers(t); }
++  @Post('suppliers') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  createSupplier(@Tenant() t: string, @Body() d: any) { return this.s.createSupplier(t, d); }
++  @Patch('suppliers/:id') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  updateSupplier(@Tenant() t: string, @Param('id') id: string, @Body() d: any) { return this.s.updateSupplier(t, id, d); }
++
++  @Get('locations') locations(@Tenant() t: string) { return this.s.listLocations(t); }
++  @Post('locations') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  createLocation(@Tenant() t: string, @Body() d: any) { return this.s.createLocation(t, d); }
++
++  @Get('receipts') receipts(@Tenant() t: string) { return this.s.listReceipts(t); }
++  @Post('receipts') @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  createReceipt(@Tenant() t: string, @CurrentUser() u: any, @Body() d: any) { return this.s.createReceipt(t, d, u?.userId ?? null); }
++}
+diff --git a/apps/api/src/inventory/inventory.entity.ts b/apps/api/src/inventory/inventory.entity.ts
+new file mode 100644
+index 0000000..9bd870d
+--- /dev/null
++++ b/apps/api/src/inventory/inventory.entity.ts
+@@ -0,0 +1,86 @@
++import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
++
++const numeric = { to: (v: number | null) => v, from: (v: string | null) => (v == null ? v : Number(v)) };
++
++@Entity('stock_suppliers')
++export class Supplier {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'varchar', length: 255 }) declare name: string;
++  @Column({ type: 'varchar', length: 255, nullable: true }) declare email: string | null;
++  @Column({ type: 'varchar', length: 60, nullable: true }) declare phone: string | null;
++  @Column({ type: 'text', nullable: true }) declare notes: string | null;
++  @CreateDateColumn() declare createdAt: Date;
++}
++
++@Entity('stock_locations')
++export class StockLocation {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'varchar', length: 120 }) declare name: string;
++}
++
++@Entity('stock_items')
++@Index(['tenantId', 'name'], { unique: true })
++export class StockItem {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'varchar', length: 255 }) declare name: string;
++  /** ingredient | packaging | cleaning | other */
++  @Column({ type: 'varchar', length: 30, default: 'ingredient' }) declare type: string;
++  /** malt | hop | yeast | adjunct | other (sous-type des ingrédients) */
++  @Column({ type: 'varchar', length: 30, nullable: true }) declare subType: string | null;
++  @Column({ type: 'varchar', length: 20 }) declare unit: string;
++  @Column({ type: 'boolean', default: false }) declare batchTracked: boolean;
++  @Column({ type: 'decimal', precision: 12, scale: 3, nullable: true, transformer: numeric }) declare reorderLevel: number | null;
++  @Column({ type: 'decimal', precision: 12, scale: 4, default: 0, transformer: numeric }) declare costPerUnit: number;
++  @Column({ type: 'varchar', length: 80, nullable: true }) declare sku: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare supplierId: string | null;
++  @Column({ type: 'boolean', default: false }) declare obsolete: boolean;
++  @Column({ type: 'text', nullable: true }) declare notes: string | null;
++  @CreateDateColumn() declare createdAt: Date;
++  @UpdateDateColumn() declare updatedAt: Date;
++}
++
++@Entity('stock_batches')
++export class StockBatch {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'uuid' }) @Index() declare stockItemId: string;
++  @Column({ type: 'varchar', length: 80, nullable: true }) declare batchCode: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare locationId: string | null;
++  @Column({ type: 'decimal', precision: 14, scale: 3, transformer: numeric }) declare quantity: number;
++  @Column({ type: 'decimal', precision: 12, scale: 4, default: 0, transformer: numeric }) declare costPerUnit: number;
++  @Column({ type: 'date', nullable: true }) declare expiryDate: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare receiptId: string | null;
++  @CreateDateColumn() declare createdAt: Date;
++}
++
++@Entity('stock_movements')
++export class StockMovement {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'uuid' }) @Index() declare stockItemId: string;
++  @Column({ type: 'uuid', nullable: true }) declare batchId: string | null;
++  @Column({ type: 'decimal', precision: 14, scale: 3, transformer: numeric }) declare delta: number;
++  /** receipt | adjustment | consumption */
++  @Column({ type: 'varchar', length: 20 }) declare kind: string;
++  @Column({ type: 'text', nullable: true }) declare reason: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare userId: string | null;
++  @CreateDateColumn() declare createdAt: Date;
++}
++
++@Entity('inventory_receipts')
++export class InventoryReceipt {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) @Index() declare tenantId: string;
++  @Column({ type: 'varchar', length: 80, nullable: true }) declare reference: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare supplierId: string | null;
++  @Column({ type: 'uuid', nullable: true }) declare locationId: string | null;
++  @Column({ type: 'date' }) declare receivedAt: string;
++  @Column({ type: 'varchar', length: 30, default: 'added_to_stock' }) declare status: string;
++  @Column({ type: 'text', nullable: true }) declare notes: string | null;
++  @Column({ type: 'jsonb', default: '[]' }) declare lines: Array<{ stockItemId: string; quantity: number; costPerUnit: number; batchCode?: string | null; expiryDate?: string | null }>;
++  @Column({ type: 'decimal', precision: 14, scale: 2, default: 0, transformer: numeric }) declare totalCost: number;
++  @CreateDateColumn() declare createdAt: Date;
++}
+diff --git a/apps/api/src/inventory/inventory.module.ts b/apps/api/src/inventory/inventory.module.ts
+new file mode 100644
+index 0000000..a8348fe
+--- /dev/null
++++ b/apps/api/src/inventory/inventory.module.ts
+@@ -0,0 +1,13 @@
++import { Module } from '@nestjs/common';
++import { TypeOrmModule } from '@nestjs/typeorm';
++import { StockItem, StockBatch, StockMovement, Supplier, StockLocation, InventoryReceipt } from './inventory.entity';
++import { InventoryService } from './inventory.service';
++import { InventoryController } from './inventory.controller';
++
++@Module({
++  imports: [TypeOrmModule.forFeature([StockItem, StockBatch, StockMovement, Supplier, StockLocation, InventoryReceipt])],
++  providers: [InventoryService],
++  controllers: [InventoryController],
++  exports: [InventoryService],
++})
++export class InventoryModule {}
+diff --git a/apps/api/src/inventory/inventory.service.ts b/apps/api/src/inventory/inventory.service.ts
+new file mode 100644
+index 0000000..ed55e40
+--- /dev/null
++++ b/apps/api/src/inventory/inventory.service.ts
+@@ -0,0 +1,177 @@
++import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
++import { InjectRepository } from '@nestjs/typeorm';
++import { Repository, DataSource, EntityManager } from 'typeorm';
++import { StockItem, StockBatch, StockMovement, Supplier, StockLocation, InventoryReceipt } from './inventory.entity';
++
++const TYPES = ['ingredient', 'packaging', 'cleaning', 'other'];
++const UNITS = ['kg', 'g', 'L', 'mL', 'hL', 'unit'];
++const n = (v: unknown) => (v === '' || v == null ? NaN : Number(String(v).replace(',', '.')));
++
++@Injectable()
++export class InventoryService {
++  constructor(
++    @InjectRepository(StockItem) private items: Repository<StockItem>,
++    @InjectRepository(StockBatch) private batches: Repository<StockBatch>,
++    @InjectRepository(StockMovement) private moves: Repository<StockMovement>,
++    @InjectRepository(Supplier) private suppliers: Repository<Supplier>,
++    @InjectRepository(StockLocation) private locations: Repository<StockLocation>,
++    @InjectRepository(InventoryReceipt) private receipts: Repository<InventoryReceipt>,
++    private ds: DataSource,
++  ) {}
++
++  // ---------- Stock items ----------
++  async listItems(tenantId: string) {
++    const items = await this.items.find({ where: { tenantId }, order: { name: 'ASC' } });
++    const sums: { id: string; qty: string }[] = await this.batches
++      .createQueryBuilder('b').select('b.stockItemId', 'id').addSelect('SUM(b.quantity)', 'qty')
++      .where('b.tenantId = :tenantId', { tenantId }).groupBy('b.stockItemId').getRawMany();
++    const map = new Map(sums.map((s) => [s.id, Number(s.qty)]));
++    return items.map((i) => ({ ...i, onHand: map.get(i.id) ?? 0 }));
++  }
++
++  async getItem(tenantId: string, id: string) {
++    const item = await this.items.findOne({ where: { id, tenantId } });
++    if (!item) throw new NotFoundException('Stock item not found');
++    const batches = await this.batches.find({ where: { stockItemId: id, tenantId }, order: { expiryDate: 'ASC', createdAt: 'ASC' } });
++    const movements = await this.moves.find({ where: { stockItemId: id, tenantId }, order: { createdAt: 'DESC' }, take: 50 });
++    const live = batches.filter((b) => b.quantity > 0);
++    return { ...item, onHand: live.reduce((s, b) => s + b.quantity, 0), batches: live, movements };
++  }
++
++  private cleanItem(d: any, partial = false) {
++    const out: Partial<StockItem> = {};
++    if (!partial || d.name !== undefined) {
++      if (!String(d.name ?? '').trim()) throw new BadRequestException('Name required');
++      out.name = String(d.name).trim();
++    }
++    if (!partial || d.unit !== undefined) {
++      if (!UNITS.includes(d.unit)) throw new BadRequestException(`Unit must be one of ${UNITS.join(', ')}`);
++      out.unit = d.unit;
++    }
++    if (d.type !== undefined) {
++      if (!TYPES.includes(d.type)) throw new BadRequestException('Invalid type');
++      out.type = d.type;
++    }
++    if (d.subType !== undefined) out.subType = d.subType || null;
++    if (d.batchTracked !== undefined) out.batchTracked = !!d.batchTracked;
++    if (d.reorderLevel !== undefined) { const r = n(d.reorderLevel); out.reorderLevel = Number.isFinite(r) ? r : null; }
++    if (d.costPerUnit !== undefined) { const c = n(d.costPerUnit); if (!Number.isFinite(c) || c < 0) throw new BadRequestException('Invalid cost'); out.costPerUnit = c; }
++    if (d.sku !== undefined) out.sku = d.sku || null;
++    if (d.supplierId !== undefined) out.supplierId = d.supplierId || null;
++    if (d.obsolete !== undefined) out.obsolete = !!d.obsolete;
++    if (d.notes !== undefined) out.notes = d.notes || null;
++    return out;
++  }
++
++  async createItem(tenantId: string, d: any) {
++    const data = this.cleanItem(d);
++    if (await this.items.findOne({ where: { tenantId, name: data.name } })) throw new ConflictException('A stock item with this name already exists');
++    return this.items.save(this.items.create({ type: 'ingredient', ...data, tenantId }));
++  }
++
++  async updateItem(tenantId: string, id: string, d: any) {
++    const item = await this.items.findOne({ where: { id, tenantId } });
++    if (!item) throw new NotFoundException('Stock item not found');
++    Object.assign(item, this.cleanItem(d, true));
++    return this.items.save(item);
++  }
++
++  /** Ajustement manuel avec raison obligatoire (audit trail). */
++  async adjust(tenantId: string, itemId: string, d: any, userId: string | null) {
++    const reason = String(d.reason ?? '').trim();
++    if (!reason) throw new BadRequestException('Reason required');
++    const item = await this.items.findOne({ where: { id: itemId, tenantId } });
++    if (!item) throw new NotFoundException('Stock item not found');
++    return this.ds.transaction(async (em) => {
++      if (d.batchId) {
++        const b = await em.findOne(StockBatch, { where: { id: d.batchId, tenantId, stockItemId: itemId } });
++        if (!b) throw new NotFoundException('Batch not found');
++        const q = n(d.newQuantity);
++        if (!Number.isFinite(q) || q < 0) throw new BadRequestException('Invalid quantity');
++        const delta = q - b.quantity;
++        b.quantity = q;
++        if (d.costPerUnit !== undefined) { const c = n(d.costPerUnit); if (Number.isFinite(c) && c >= 0) b.costPerUnit = c; }
++        await em.save(b);
++        if (delta !== 0) await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta, kind: 'adjustment', reason, userId }));
++        return { ok: true };
++      }
++      const delta = n(d.delta);
++      if (!Number.isFinite(delta) || delta === 0) throw new BadRequestException('Delta required');
++      if (delta > 0) {
++        const b = await em.save(em.create(StockBatch, { tenantId, stockItemId: itemId, batchCode: d.batchCode || null, quantity: delta, costPerUnit: n(d.costPerUnit) >= 0 ? n(d.costPerUnit) : item.costPerUnit, expiryDate: d.expiryDate || null, locationId: d.locationId || null }));
++        await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta, kind: 'adjustment', reason, userId }));
++      } else {
++        await this.consumeFifo(em, tenantId, itemId, -delta, 'adjustment', reason, userId);
++      }
++      return { ok: true };
++    });
++  }
++
++  /** Consomme en FIFO (péremption la plus proche d'abord). Échoue si le stock est insuffisant. */
++  async consumeFifo(em: EntityManager, tenantId: string, itemId: string, qty: number, kind: string, reason: string | null, userId: string | null) {
++    const list = await em.find(StockBatch, { where: { tenantId, stockItemId: itemId }, order: { expiryDate: 'ASC', createdAt: 'ASC' } });
++    const live = list.filter((b) => b.quantity > 0);
++    if (live.reduce((s, b) => s + b.quantity, 0) < qty) throw new BadRequestException('Insufficient stock');
++    let left = qty;
++    for (const b of live) {
++      if (left <= 0) break;
++      const take = Math.min(b.quantity, left);
++      b.quantity = Math.round((b.quantity - take) * 1000) / 1000;
++      left = Math.round((left - take) * 1000) / 1000;
++      await em.save(b);
++      await em.save(em.create(StockMovement, { tenantId, stockItemId: itemId, batchId: b.id, delta: -take, kind, reason, userId }));
++    }
++  }
++
++  // ---------- Suppliers & locations ----------
++  listSuppliers(tenantId: string) { return this.suppliers.find({ where: { tenantId }, order: { name: 'ASC' } }); }
++  async createSupplier(tenantId: string, d: any) {
++    if (!String(d.name ?? '').trim()) throw new BadRequestException('Name required');
++    return this.suppliers.save(this.suppliers.create({ tenantId, name: d.name.trim(), email: d.email || null, phone: d.phone || null, notes: d.notes || null }));
++  }
++  async updateSupplier(tenantId: string, id: string, d: any) {
++    const s = await this.suppliers.findOne({ where: { id, tenantId } });
++    if (!s) throw new NotFoundException('Supplier not found');
++    if (d.name !== undefined) { if (!String(d.name).trim()) throw new BadRequestException('Name required'); s.name = d.name.trim(); }
++    if (d.email !== undefined) s.email = d.email || null;
++    if (d.phone !== undefined) s.phone = d.phone || null;
++    if (d.notes !== undefined) s.notes = d.notes || null;
++    return this.suppliers.save(s);
++  }
++  listLocations(tenantId: string) { return this.locations.find({ where: { tenantId }, order: { name: 'ASC' } }); }
++  async createLocation(tenantId: string, d: any) {
++    if (!String(d.name ?? '').trim()) throw new BadRequestException('Name required');
++    return this.locations.save(this.locations.create({ tenantId, name: d.name.trim() }));
++  }
++
++  // ---------- Inventory receipts (goods in) ----------
++  listReceipts(tenantId: string) { return this.receipts.find({ where: { tenantId }, order: { createdAt: 'DESC' }, take: 200 }); }
++
++  async createReceipt(tenantId: string, d: any, userId: string | null) {
++    const lines = Array.isArray(d.lines) ? d.lines : [];
++    if (!lines.length) throw new BadRequestException('At least one line required');
++    return this.ds.transaction(async (em) => {
++      const clean: InventoryReceipt['lines'] = [];
++      let total = 0;
++      const receipt = await em.save(em.create(InventoryReceipt, {
++        tenantId, reference: d.reference || null, supplierId: d.supplierId || null, locationId: d.locationId || null,
++        receivedAt: d.receivedAt || new Date().toISOString().slice(0, 10), notes: d.notes || null, lines: [], totalCost: 0,
++      }));
++      for (const l of lines) {
++        const item = await em.findOne(StockItem, { where: { id: l.stockItemId, tenantId } });
++        if (!item) throw new BadRequestException('Unknown stock item');
++        const qty = n(l.quantity); const cost = n(l.costPerUnit);
++        if (!Number.isFinite(qty) || qty <= 0) throw new BadRequestException(`Invalid quantity for ${item.name}`);
++        const c = Number.isFinite(cost) && cost >= 0 ? cost : item.costPerUnit;
++        if (item.batchTracked && !String(l.batchCode ?? '').trim()) throw new BadRequestException(`Batch code required for ${item.name}`);
++        const b = await em.save(em.create(StockBatch, { tenantId, stockItemId: item.id, batchCode: l.batchCode || null, locationId: d.locationId || null, quantity: qty, costPerUnit: c, expiryDate: l.expiryDate || null, receiptId: receipt.id }));
++        await em.save(em.create(StockMovement, { tenantId, stockItemId: item.id, batchId: b.id, delta: qty, kind: 'receipt', reason: d.reference ? `Réception ${d.reference}` : 'Réception', userId }));
++        if (Number.isFinite(cost) && cost >= 0) { item.costPerUnit = cost; await em.save(item); }
++        clean.push({ stockItemId: item.id, quantity: qty, costPerUnit: c, batchCode: l.batchCode || null, expiryDate: l.expiryDate || null });
++        total += qty * c;
++      }
++      receipt.lines = clean; receipt.totalCost = Math.round(total * 100) / 100;
++      return em.save(receipt);
++    });
++  }
++}
+diff --git a/apps/api/src/production/production.controller.ts b/apps/api/src/production/production.controller.ts
+index 9e2af90..1572fae 100644
+--- a/apps/api/src/production/production.controller.ts
++++ b/apps/api/src/production/production.controller.ts
+@@ -3,6 +3,7 @@ import {
+   Post,
+   Get,
+   Patch,
++  Put,
+   Body,
+   Param,
+   Query,
+@@ -63,6 +64,17 @@ export class ProductionController {
+     return this.productionService.updateRecipeDetails(tenantId, id, data);
+   }
+ 
++  @Get('settings/:kind')
++  async getSetting(@Tenant() tenantId: string, @Param('kind') kind: string) {
++    return this.productionService.getSetting(tenantId, kind);
++  }
++
++  @Put('settings/:kind')
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  async putSetting(@Tenant() tenantId: string, @Param('kind') kind: string, @Body('data') data: unknown) {
++    return this.productionService.putSetting(tenantId, kind, data);
++  }
++
+   @Post('recipes/bulk-swap')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+   async bulkSwap(@Tenant() tenantId: string, @Body('from') from: string, @Body('to') to: string) {
+diff --git a/apps/api/src/production/production.module.ts b/apps/api/src/production/production.module.ts
+index 7ea3eea..74e7c03 100644
+--- a/apps/api/src/production/production.module.ts
++++ b/apps/api/src/production/production.module.ts
+@@ -1,21 +1,18 @@
+ import { Module } from '@nestjs/common';
+ import { TypeOrmModule } from '@nestjs/typeorm';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+-import { RecipeStep } from './recipe/recipe-step.entity';
+-import { RecipeAction } from './recipe/recipe-action.entity';
++import { RecipeSetting } from './recipe-setting.entity';
+ import { ProductionService } from './production.service';
+ import { BeerXMLService } from './beerxml.service';
+ import { BeerXMLController } from './beerxml.controller';
+ import { ProductionController } from './production.controller';
+-import { RecipeService } from './recipe/recipe.service';
+-import { RecipeController } from './recipe/recipe.controller';
+ 
+ @Module({
+   imports: [
+-    TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeStep, RecipeAction, Batch, Vessel]),
++    TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeSetting, Batch, Vessel]),
+   ],
+-  providers: [ProductionService, BeerXMLService, RecipeService],
+-  controllers: [BeerXMLController, ProductionController, RecipeController],
++  providers: [ProductionService, BeerXMLService],
++  controllers: [BeerXMLController, ProductionController],
+   exports: [ProductionService, BeerXMLService],
+ })
+ export class ProductionModule {}
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 8e8ffce..d387036 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -6,6 +6,7 @@ import {
+ } from '@nestjs/common';
+ import { InjectRepository } from '@nestjs/typeorm';
+ import { Repository, DataSource } from 'typeorm';
++import { RecipeSetting } from './recipe-setting.entity';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+ import { convertUoM } from '@breww/shared';
+ 
+@@ -14,6 +15,7 @@ export class ProductionService {
+   constructor(
+     @InjectRepository(Recipe) private recipeRepo: Repository<Recipe>,
+     @InjectRepository(RecipeVersion) private recipeVersionRepo: Repository<RecipeVersion>,
++    @InjectRepository(RecipeSetting) private settingRepo: Repository<RecipeSetting>,
+     @InjectRepository(Batch) private batchRepo: Repository<Batch>,
+     @InjectRepository(Vessel) private vesselRepo: Repository<Vessel>,
+     private dataSource: DataSource,
+@@ -74,6 +76,25 @@ export class ProductionService {
+     return saved;
+   }
+ 
++  // --- Recipe settings (input variables, calculated variables, stage types) ---
++  private static SETTING_KINDS = ['input_variables', 'calculated_variables', 'stage_types'];
++
++  async getSetting(tenantId: string, kind: string) {
++    if (!ProductionService.SETTING_KINDS.includes(kind)) throw new BadRequestException('Unknown setting');
++    const row = await this.settingRepo.findOne({ where: { tenantId, kind } });
++    return { kind, data: row ? row.data : null };
++  }
++
++  async putSetting(tenantId: string, kind: string, data: unknown) {
++    if (!ProductionService.SETTING_KINDS.includes(kind)) throw new BadRequestException('Unknown setting');
++    if (!Array.isArray(data)) throw new BadRequestException('data must be an array');
++    let row = await this.settingRepo.findOne({ where: { tenantId, kind } });
++    if (!row) row = this.settingRepo.create({ tenantId, kind });
++    row.data = data;
++    await this.settingRepo.save(row);
++    return { kind, data: row.data };
++  }
++
+   async updateRecipeDetails(
+     tenantId: string,
+     id: string,
+diff --git a/apps/api/src/production/recipe-setting.entity.ts b/apps/api/src/production/recipe-setting.entity.ts
+new file mode 100644
+index 0000000..5df19ce
+--- /dev/null
++++ b/apps/api/src/production/recipe-setting.entity.ts
+@@ -0,0 +1,12 @@
++import { Entity, PrimaryGeneratedColumn, Column, UpdateDateColumn, Index } from 'typeorm';
++
++/** Réglages de recettes par tenant : input_variables | calculated_variables | stage_types */
++@Entity('recipe_settings')
++@Index(['tenantId', 'kind'], { unique: true })
++export class RecipeSetting {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) declare tenantId: string;
++  @Column({ type: 'varchar', length: 40 }) declare kind: string;
++  @Column({ type: 'jsonb', default: '[]' }) declare data: unknown[];
++  @UpdateDateColumn() declare updatedAt: Date;
++}
+diff --git a/apps/api/src/production/recipe/recipe-action.entity.ts b/apps/api/src/production/recipe/recipe-action.entity.ts
+deleted file mode 100644
+index d097dfb..0000000
+--- a/apps/api/src/production/recipe/recipe-action.entity.ts
++++ /dev/null
+@@ -1,45 +0,0 @@
+-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne } from 'typeorm';
+-import { RecipeStep } from './recipe-step.entity';
+-
+-export enum ActionType {
+-  ADD_INGREDIENT = 'add_ingredient',
+-  ADD_WATER = 'add_water',
+-  CHECK = 'check',
+-  READING = 'reading',
+-  TEMP_CHANGE = 'temp_change',
+-  INSTRUCTION = 'instruction',
+-  NOTE = 'note',
+-}
+-
+-@Entity('recipe_actions')
+-export class RecipeAction {
+-  @PrimaryGeneratedColumn('uuid')
+-  id!: string;
+-
+-  @Column()
+-  stepId!: string;
+-
+-  @Column({ type: 'enum', enum: ActionType })
+-  type!: ActionType;
+-
+-  @Column({ nullable: true })
+-  label!: string;
+-
+-  @Column({ type: 'uuid', nullable: true })
+-  stockItemId!: string;
+-
+-  @Column({ type: 'numeric', precision: 10, scale: 3, nullable: true })
+-  quantity!: number;
+-
+-  @Column({ nullable: true })
+-  unit!: string;
+-
+-  @Column({ type: 'numeric', precision: 4, scale: 1, nullable: true })
+-  alphaAcidPct!: number;
+-
+-  @Column({ type: 'numeric', precision: 8, scale: 3, nullable: true })
+-  targetValue!: number;
+-
+-  @ManyToOne(() => RecipeStep, (s) => s.actions, { onDelete: 'CASCADE' })
+-  step!: RecipeStep;
+-}
+diff --git a/apps/api/src/production/recipe/recipe-step.entity.ts b/apps/api/src/production/recipe/recipe-step.entity.ts
+deleted file mode 100644
+index 73978b8..0000000
+--- a/apps/api/src/production/recipe/recipe-step.entity.ts
++++ /dev/null
+@@ -1,33 +0,0 @@
+-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, Unique } from 'typeorm';
+-import { RecipeVersion } from '../recipe.entity';
+-import { RecipeAction } from './recipe-action.entity';
+-
+-export enum BrewPhase { MASH = 'mash', BOIL = 'boil', COLLECTION = 'collection', FERMENTATION = 'fermentation', CELLARING = 'cellaring' }
+-
+-@Entity('recipe_steps')
+-@Unique(['versionId', 'position'])
+-export class RecipeStep {
+-  @PrimaryGeneratedColumn('uuid')
+-  id!: string;
+-
+-  @Column()
+-  versionId!: string;
+-
+-  @Column()
+-  position!: number;
+-
+-  @Column({ type: 'enum', enum: BrewPhase })
+-  phase!: BrewPhase;
+-
+-  @Column()
+-  name!: string;
+-
+-  @Column({ nullable: true })
+-  durationMin!: number;
+-
+-  @ManyToOne(() => RecipeVersion, (v) => v.steps, { onDelete: 'CASCADE' })
+-  version!: RecipeVersion;
+-
+-  @OneToMany(() => RecipeAction, (a) => a.step, { cascade: true, orphanedRowAction: 'delete' })
+-  actions!: RecipeAction[];
+-}
+diff --git a/apps/api/src/production/recipe/recipe-version.entity.ts b/apps/api/src/production/recipe/recipe-version.entity.ts
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/apps/api/src/production/recipe/recipe.controller.ts b/apps/api/src/production/recipe/recipe.controller.ts
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/apps/api/src/production/recipe/recipe.entity.OLD.ts b/apps/api/src/production/recipe/recipe.entity.OLD.ts
+deleted file mode 100644
+index 88a8c86..0000000
+--- a/apps/api/src/production/recipe/recipe.entity.OLD.ts
++++ /dev/null
+@@ -1,241 +0,0 @@
+-import {
+-  Entity,
+-  PrimaryGeneratedColumn,
+-  Column,
+-  CreateDateColumn,
+-  UpdateDateColumn,
+-  OneToMany,
+-  Index,
+-} from "typeorm";
+-
+-export type RecipeStatus = "draft" | "active" | "obsolete" | "archived";
+-
+-@Entity("recipes")
+-@Index(["tenantId", "slug"], { unique: true })
+-export class Recipe {
+-  @PrimaryGeneratedColumn("uuid")
+-  declare id: string;
+-
+-  @Column({ type: "uuid" })
+-  @Index()
+-  declare tenantId: string;
+-
+-  @Column({ type: "varchar", length: 255 })
+-  declare name: string;
+-
+-  @Column({ type: "varchar", length: 100 })
+-  declare slug: string;
+-
+-  @Column({ type: "text", nullable: true })
+-  declare description: string | null;
+-
+-  @Column({ type: "varchar", length: 50, default: "draft" })
+-  declare status: RecipeStatus;
+-
+-  @Column({ type: "int", default: 1 })
+-  declare version: number;
+-
+-  @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+-  declare recipeVolume: number | null;
+-
+-  @Column({ type: "varchar", length: 20, nullable: true })
+-  declare recipeVolumeUnit: string | null;
+-
+-  @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+-  declare expectedLosses: number | null;
+-
+-  @Column({ type: "varchar", length: 20, nullable: true })
+-  declare expectedLossesUnit: string | null;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare specifications: Record<string, unknown>;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare customCalculations: Record<string, unknown>;
+-
+-  @Column({ type: "jsonb", default: "[]" })
+-  declare ingredients: Array<{
+-    materialId: string;
+-    materialName: string;
+-    quantity: number;
+-    unit: string;
+-    stage: string;
+-    timing: number;
+-  }>;
+-
+-  @Column({ type: "jsonb", default: "[]" })
+-  declare steps: Array<{
+-    id: string;
+-    name: string;
+-    description: string | null;
+-    isPostBrew: boolean;
+-    actions: Array<{
+-      id: string;
+-      type:
+-        | "ingredient"
+-        | "water"
+-        | "check"
+-        | "temperature"
+-        | "density"
+-        | "ph"
+-        ;
+-      label: string;
+-      target: number | null;
+-      unit: string;
+-      accomplished: boolean;
+-      notes: string | null;
+-    }>;
+-    order: number;
+-  }>;
+-
+-  @CreateDateColumn()
+-  declare createdAt: Date;
+-
+-  @UpdateDateColumn()
+-  declare updatedAt: Date;
+-
+-  @OneToMany(() => RecipeVersion, version => version.recipeId)
+-  declare versions: RecipeVersion[];
+-}
+-
+-@Entity("recipe_versions")
+-export class RecipeVersion {
+-  @PrimaryGeneratedColumn("uuid")
+-  declare id: string;
+-
+-  @Column({ type: "uuid" })
+-  declare recipeId: string;
+-
+-  @Column({ type: "int" })
+-  declare version: number;
+-
+-  @Column({ type: "jsonb", default: "[]" })
+-  declare ingredients: Array<{
+-    materialId: string;
+-    materialName: string;
+-    quantity: number;
+-    unit: string;
+-    stage: string;
+-    timing: number;
+-  }>;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare specifications: Record<string, unknown>;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare customCalculations: Record<string, unknown>;
+-
+-  @Column({ type: "uuid" })
+-  declare createdBy: string;
+-
+-  @CreateDateColumn()
+-  declare createdAt: Date;
+-}
+-
+-@Entity("batches")
+-export class Batch {
+-  @PrimaryGeneratedColumn("uuid")
+-  declare id: string;
+-
+-  @Column({ type: "uuid" })
+-  @Index()
+-  declare tenantId: string;
+-
+-  @Column({ type: "uuid" })
+-  declare recipeId: string;
+-
+-  @Column({ type: "varchar", length: 50 })
+-  declare name: string;
+-
+-  @Column({ type: "varchar", length: 20 })
+-  declare status: "planned" | "brewing" | "fermenting" | "packaging" | "packaged" | "archived";
+-
+-  @Column({ type: "uuid", nullable: true })
+-  declare vesselId: string | null;
+-
+-  @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+-  declare plannedVolume: number | null;
+-
+-  @Column({ type: "varchar", length: 20, nullable: true })
+-  declare plannedVolumeUnit: string | null;
+-
+-  @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+-  declare actualVolume: number | null;
+-
+-  @Column({ type: "varchar", length: 20, nullable: true })
+-  declare actualVolumeUnit: string | null;
+-
+-  @Column({ type: "jsonb", default: "[]" })
+-  declare readings: Array<{
+-    type: "density" | "ph" | "temperature";
+-    value: number;
+-    unit: string;
+-    takenAt: string;
+-    takenBy: string;
+-    notes: string | null;
+-  }>;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare deviations: Array<{
+-    type: string;
+-    target: number;
+-    actual: number;
+-    severity: "info" | "warning" | "critical";
+-    notedAt: string;
+-  }>;
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare brewSheet: Record<string, unknown>;
+-
+-  @Column({ type: "timestamp", nullable: true })
+-  declare startedAt: Date | null;
+-
+-  @Column({ type: "timestamp", nullable: true })
+-  declare finishedAt: Date | null;
+-
+-  @CreateDateColumn()
+-  declare createdAt: Date;
+-
+-  @UpdateDateColumn()
+-  declare updatedAt: Date;
+-}
+-
+-@Entity("vessels")
+-export class Vessel {
+-  @PrimaryGeneratedColumn("uuid")
+-  declare id: string;
+-
+-  @Column({ type: "uuid" })
+-  @Index()
+-  declare tenantId: string;
+-
+-  @Column({ type: "varchar", length: 255 })
+-  declare name: string;
+-
+-  @Column({ type: "varchar", length: 100 })
+-  declare type: "mash_tun" | "brew_kettle" | "fermenter" | "brite_tank" | "storage";
+-
+-  @Column({ type: "decimal", precision: 10, scale: 2 })
+-  declare capacity: number;
+-
+-  @Column({ type: "varchar", length: 20 })
+-  declare capacityUnit: string;
+-
+-  @Column({ type: "varchar", length: 50, default: "available" })
+-  declare status: "available" | "occupied" | "maintenance" | "cleaning";
+-
+-  @Column({ type: "jsonb", default: "{}" })
+-  declare location: Record<string, unknown>;
+-
+-  @Column({ type: "timestamp", nullable: true })
+-  declare scheduledFrom: Date | null;
+-
+-  @Column({ type: "timestamp", nullable: true })
+-  declare scheduledTo: Date | null;
+-
+-  @CreateDateColumn()
+-  declare createdAt: Date;
+-
+-  @UpdateDateColumn()
+-  declare updatedAt: Date;
+-}
+diff --git a/apps/api/src/production/recipe/recipe.entity.ts b/apps/api/src/production/recipe/recipe.entity.ts
+deleted file mode 100644
+index ae61d98..0000000
+--- a/apps/api/src/production/recipe/recipe.entity.ts
++++ /dev/null
+@@ -1,39 +0,0 @@
+-// apps/api/src/production/recipe/recipe.entity.ts
+-import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from 'typeorm';
+-import { RecipeVersion } from './recipe-version.entity';
+-
+-@Entity('recipes')
+-export class Recipe {
+-  @PrimaryGeneratedColumn('uuid')
+-  id!: string;
+-
+-  @Column()
+-  name!: string;
+-
+-  @Column({ nullable: true })
+-  style!: string;
+-
+-  @Column({ type: 'numeric', precision: 6, scale: 2 })
+-  targetVolumeL!: number;          // volume cible final
+-
+-  @Column({ type: 'numeric', precision: 6, scale: 2, default: 0 })
+-  expectedLossL!: number;          // pertes attendues
+-
+-  @Column({ type: 'numeric', precision: 5, scale: 2, nullable: true })
+-  targetDiPlato!: number;
+-
+-  @Column({ type: 'numeric', precision: 4, scale: 1, nullable: true })
+-  targetIbu!: number;
+-
+-  @Column({ type: 'numeric', precision: 4, scale: 2, nullable: true })
+-  targetAbv!: number;
+-
+-  @Column()
+-  tenantId!: string;
+-
+-  @Column({ default: false })
+-  obsolete!: boolean;              // marquage obsolète (jamais delete si utilisée)
+-
+-  @OneToMany(() => RecipeVersion, (v) => v.recipe)
+-  versions!: RecipeVersion[];
+-}
+\ No newline at end of file
+diff --git a/apps/api/src/production/recipe/recipe.service.ts b/apps/api/src/production/recipe/recipe.service.ts
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/apps/web/app/(app)/brew-sheet/[id]/page.tsx b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+index 12a7d1e..55fb583 100644
+--- a/apps/web/app/(app)/brew-sheet/[id]/page.tsx
++++ b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+@@ -1,12 +1,13 @@
+ 'use client';
+ import { useEffect, useState } from 'react';
+ import { useParams } from 'next/navigation';
+-import { Action, Stage, computeCalc, deviation, stagesOf, userId } from '@/lib/recipe';
++import { Action, Stage, computeCalc, deviation, stagesOf, useRecipeSettings, userId } from '@/lib/recipe';
+ 
+ const API = 'http://localhost:3001/api/v1';
+ const DEV: Record<string, [string, string]> = { ok: ['Dans la cible', 'bg-[#4a7c3f]'], warn: ['Alerte', 'bg-[#d08a14]'], out: ['Hors spec', 'bg-[#c0392b]'] };
+ 
+ export default function BrewSheet() {
++  useRecipeSettings();
+   const { id } = useParams<{ id: string }>();
+   const [batch, setBatch] = useState<any>(null);
+   const [stages, setStages] = useState<Stage[]>([]);
+diff --git a/apps/web/app/(app)/recipes/[id]/edit/page.tsx b/apps/web/app/(app)/recipes/[id]/edit/page.tsx
+index a7fc0f4..10a65c7 100644
+--- a/apps/web/app/(app)/recipes/[id]/edit/page.tsx
++++ b/apps/web/app/(app)/recipes/[id]/edit/page.tsx
+@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
+ import { useParams } from 'next/navigation';
+ import Gauge from '@/components/Gauge';
+ import {
+-  Action, CALCS, Category, Details, INPUT_VARIABLES, Kind, KIND_LABEL, KIND_ORDER, KIND_SHORT, STAGE_TYPES, STAGE_TYPE_LABEL, Stage, StageType,
+-  draftOf, fmtDuration, ingredientsOf, stagesOf, uid, userId,
++  Action, CALCS, Category, Details, INPUT_VARIABLES, Kind, KIND_LABEL, KIND_ORDER, KIND_SHORT, STAGE_TYPES, STAGE_TYPE_LABEL, Stage, StageType, StockItemLite,
++  draftOf, fmtDuration, ingredientsOf, stagesOf, subTypeToCategory, uid, useRecipeSettings, userId,
+ } from '@/lib/recipe';
+ 
+ const API = 'http://localhost:3001/api/v1';
+@@ -13,18 +13,18 @@ const CATEGORIES: Category[] = ['Grains', 'Houblons', 'Levures', 'Autres'];
+ type Form = {
+   id: string; kind: Kind; label: string; quantity: string; unit: string; category: Category;
+   timing: 'start' | 'minute'; minute: string; variableId: string; calcId: string;
+-  target: string; temp: string; override: boolean; warn: string; tol: string; alerts: boolean; optional: boolean; ownTask: boolean; notes: string;
++  target: string; temp: string; stockItemId: string; override: boolean; warn: string; tol: string; alerts: boolean; optional: boolean; ownTask: boolean; notes: string;
+ };
+ const emptyForm = (kind: Kind): Form => ({
+   id: '', kind, label: '', quantity: '', unit: kind === 'water' ? 'L' : 'kg', category: 'Grains', timing: 'start', minute: '0',
+-  variableId: INPUT_VARIABLES[0].id, calcId: CALCS[0].id, target: '', temp: '', override: false, warn: '', tol: '',
++  variableId: INPUT_VARIABLES[0].id, calcId: CALCS[0].id, target: '', temp: '', stockItemId: '', override: false, warn: '', tol: '',
+   alerts: true, optional: false, ownTask: false, notes: '',
+ });
+ const num = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')));
+ const toForm = (a: Action): Form => ({
+   ...emptyForm(a.kind), id: a.id, label: a.label, quantity: a.quantity?.toString() ?? '', unit: a.unit ?? (a.kind === 'water' ? 'L' : 'kg'), category: a.category ?? 'Autres',
+   timing: a.timing ?? 'start', minute: String(a.minute ?? 0), variableId: a.variableId ?? INPUT_VARIABLES[0].id, calcId: a.calcId ?? CALCS[0].id,
+-  target: a.target?.toString() ?? '', temp: a.temp?.toString() ?? '', override: !!a.override, warn: a.warn?.toString() ?? '', tol: a.tol?.toString() ?? '',
++  target: a.target?.toString() ?? '', temp: a.temp?.toString() ?? '', stockItemId: a.stockItemId ?? '', override: !!a.override, warn: a.warn?.toString() ?? '', tol: a.tol?.toString() ?? '',
+   alerts: a.alerts ?? true, optional: !a.required, ownTask: !!a.ownTask, notes: a.notes ?? '',
+ });
+ 
+@@ -36,6 +36,8 @@ const toSForm = (s: Stage): SForm => {
+ const cloneStage = (s: Stage, name = s.name): Stage => ({ ...s, id: uid(), name, actions: s.actions.map((a) => ({ ...a, id: uid() })) });
+ 
+ export default function RecipeEdit() {
++  useRecipeSettings();
++  const [stock, setStock] = useState<StockItemLite[]>([]);
+   const { id } = useParams<{ id: string }>();
+   const [recipe, setRecipe] = useState<any>(null);
+   const [details, setDetails] = useState<Details | null>(null);
+@@ -52,6 +54,7 @@ export default function RecipeEdit() {
+ 
+   useEffect(() => {
+     if (!sessionStorage.getItem('token')) { window.location.href = '/login'; return; }
++    fetch(`${API}/inventory/stock-items`, { headers: headers() }).then((r) => r.json()).then((l) => Array.isArray(l) && setStock(l)).catch(() => undefined);
+     fetch(`${API}/production/recipes/${id}`, { headers: headers() }).then((r) => r.json()).then((r) => {
+       setRecipe(r);
+       const d = draftOf(r);
+@@ -104,7 +107,7 @@ export default function RecipeEdit() {
+     };
+     if (f.kind === 'ingredient') {
+       if (!f.label.trim() || !num(f.quantity)) { setMsg('Ingrédient et quantité requis'); return; }
+-      Object.assign(base, { quantity: num(f.quantity), unit: f.unit, category: f.category });
++      Object.assign(base, { quantity: num(f.quantity), unit: f.unit, category: f.category, stockItemId: f.stockItemId || undefined });
+     } else if (f.kind === 'water') {
+       if (!num(f.quantity)) { setMsg("Volume d'eau requis"); return; }
+       Object.assign(base, { label: 'Eau', quantity: num(f.quantity), unit: f.unit, temp: num(f.temp) });
+@@ -285,10 +288,20 @@ export default function RecipeEdit() {
+             <div className="flex justify-between"><h3 className="text-lg font-semibold">{f.id ? 'Modifier' : 'Ajouter'} : {KIND_LABEL[f.kind]}</h3><button onClick={() => setModal(null)}>✕</button></div>
+ 
+             {f.kind === 'ingredient' && (<>
+-              <label>Ingrédient<input className={inp} value={f.label} onChange={(e) => setF({ label: e.target.value })} placeholder="ex. Maris Otter" /></label>
++              <label>Stock item
++                <select className={inp} value={f.stockItemId} onChange={(e) => {
++                  const it = stock.find((x) => x.id === e.target.value);
++                  setF(it ? { stockItemId: it.id, label: it.name, unit: it.unit, category: subTypeToCategory(it.subType) } : { stockItemId: '' });
++                }}>
++                  <option value="">— Ingrédient libre (hors stock) —</option>
++                  {stock.filter((x) => !x.obsolete && x.type === 'ingredient').map((x) => <option key={x.id} value={x.id}>{x.name} ({x.onHand} {x.unit} en stock)</option>)}
++                </select>
++              </label>
++              {!f.stockItemId && <label>Nom de l'ingrédient<input className={inp} value={f.label} onChange={(e) => setF({ label: e.target.value })} placeholder="ex. Maris Otter" /></label>}
++              {f.stockItemId && <p className="text-xs text-gray-500">Lié au stock : le coût et la disponibilité sont calculés dans le résumé de la recette.</p>}
+               <div className="grid grid-cols-3 gap-2">
+                 <label>Quantité<input className={inp} inputMode="decimal" value={f.quantity} onChange={(e) => setF({ quantity: e.target.value })} /></label>
+-                <label>Unité<select className={inp} value={f.unit} onChange={(e) => setF({ unit: e.target.value })}>{['kg', 'g', 'L', 'mL'].map((u) => <option key={u}>{u}</option>)}</select></label>
++                <label>Unité<select className={inp} value={f.unit} onChange={(e) => setF({ unit: e.target.value })}>{['kg', 'g', 'L', 'mL', 'hL', 'unit'].map((u) => <option key={u}>{u}</option>)}</select></label>
+                 <label>Catégorie<select className={inp} value={f.category} onChange={(e) => setF({ category: e.target.value as Category })}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+               </div>
+             </>)}
+diff --git a/apps/web/app/(app)/recipes/[id]/page.tsx b/apps/web/app/(app)/recipes/[id]/page.tsx
+index fd181dd..99d1ef5 100644
+--- a/apps/web/app/(app)/recipes/[id]/page.tsx
++++ b/apps/web/app/(app)/recipes/[id]/page.tsx
+@@ -2,7 +2,7 @@
+ import { useEffect, useState } from 'react';
+ import { useParams } from 'next/navigation';
+ import Gauge from '@/components/Gauge';
+-import { Action, KIND_SHORT, STAGE_TYPE_LABEL, detailsOf, draftOf, fmtDuration, ingredientsOf, stagesOf, uid } from '@/lib/recipe';
++import { Action, KIND_SHORT, StockItemLite, convertQty, STAGE_TYPE_LABEL, detailsOf, draftOf, fmtDuration, ingredientsOf, stagesOf, uid } from '@/lib/recipe';
+ 
+ const API = 'http://localhost:3001/api/v1';
+ const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
+@@ -19,9 +19,11 @@ export default function RecipeView() {
+   const [menu, setMenu] = useState(false);
+   const [cost, setCost] = useState(false);
+   const [dm, setDm] = useState<DM | null>(null);
++  const [stock, setStock] = useState<StockItemLite[]>([]);
+ 
+   function load() {
+     if (!sessionStorage.getItem('token')) { window.location.href = '/login'; return; }
++    fetch(`${API}/inventory/stock-items`, { headers: hdr() }).then((r) => r.json()).then((l) => Array.isArray(l) && setStock(l)).catch(() => undefined);
+     fetch(`${API}/production/recipes/${id}`, { headers: hdr() }).then((r) => r.json()).then(setRecipe).catch(() => setError('API injoignable'));
+   }
+   useEffect(load, [id]);
+@@ -43,6 +45,19 @@ export default function RecipeView() {
+     return Object.entries(t).map(([u, q]) => `${Math.round(q * 100) / 100} ${u}`).join(' + ');
+   };
+ 
++  // Coûts et disponibilité à partir du stock (ingrédients liés à un stock item)
++  const costLines = ings.map((a) => {
++    const it = stock.find((x) => x.id === a.stockItemId);
++    const q = it && a.quantity != null && a.unit ? convertQty(a.quantity, a.unit, it.unit) : null;
++    return { a, it, q, cost: it && q != null ? q * it.costPerUnit : null };
++  });
++  const totalCost = costLines.reduce((sum, l) => sum + (l.cost ?? 0), 0);
++  const unlinked = costLines.filter((l) => l.cost == null).length;
++  const need = new Map<string, { it: StockItemLite; q: number }>();
++  costLines.forEach((l) => { if (l.it && l.q != null) need.set(l.it.id, { it: l.it, q: (need.get(l.it.id)?.q ?? 0) + l.q }); });
++  const fmtN = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
++  const eur = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace('.', ',')} €`;
++
+   async function openDetails() {
+     setMenu(false);
+     let beers: string[] = [];
+@@ -128,13 +143,41 @@ export default function RecipeView() {
+         <section className="bg-white rounded-xl shadow p-6 mb-6">
+           <h2 className="font-semibold mb-4">Rapport de coûts</h2>
+           <table className="w-full text-sm text-left">
+-            <thead><tr className="border-b text-gray-500"><th className="py-2">Ingrédient</th><th>Catégorie</th><th>Quantité</th><th>Coût unitaire</th><th>Total</th></tr></thead>
++            <thead><tr className="border-b text-gray-500"><th className="py-2">Ingrédient</th><th>Quantité</th><th>Coût unitaire</th><th>Coût</th></tr></thead>
++            <tbody>
++              {costLines.map(({ a, it, cost: c }) => (
++                <tr key={a.id} className="border-b last:border-0">
++                  <td className="py-2">{a.label}{!it && <span className="ml-2 text-xs text-gray-400">hors stock</span>}</td>
++                  <td>{a.quantity} {a.unit}</td>
++                  <td>{it ? `${eur(it.costPerUnit)} / ${it.unit}` : '—'}</td>
++                  <td>{c != null ? eur(c) : '—'}</td>
++                </tr>
++              ))}
++              {ings.length === 0 && <tr><td colSpan={4} className="py-3 text-gray-400">Aucun ingrédient.</td></tr>}
++            </tbody>
++            {ings.length > 0 && (
++              <tfoot><tr className="border-t font-semibold"><td className="py-2" colSpan={3}>Total ({d.batchSizeHl} hL){d.batchSizeHl > 0 && <span className="font-normal text-gray-500"> · {eur(totalCost / d.batchSizeHl)} / hL</span>}</td><td>{eur(totalCost)}</td></tr></tfoot>
++            )}
++          </table>
++          {unlinked > 0 && <p className="text-xs text-[#d08a14] mt-3">{unlinked} ingrédient(s) non liés au stock ou d'unité incompatible : leur coût n'est pas compté.</p>}
++        </section>
++      )}
++
++      {need.size > 0 && (
++        <section className="bg-white rounded-xl shadow p-6 mb-6">
++          <h2 className="font-semibold mb-4">Vérification du stock (pré-brassage)</h2>
++          <table className="w-full text-sm text-left">
++            <thead><tr className="border-b text-gray-500"><th className="py-2">Stock item</th><th>Besoin</th><th>En stock</th><th>État</th></tr></thead>
+             <tbody>
+-              {ings.map((a) => <tr key={a.id} className="border-b last:border-0"><td className="py-2">{a.label}</td><td>{a.category}</td><td>{a.quantity} {a.unit}</td><td>—</td><td>—</td></tr>)}
+-              {ings.length === 0 && <tr><td colSpan={5} className="py-3 text-gray-400">Aucun ingrédient.</td></tr>}
++              {Array.from(need.values()).map(({ it, q }) => (
++                <tr key={it.id} className="border-b last:border-0">
++                  <td className="py-2"><a href={`/stock/${it.id}`} className="underline">{it.name}</a></td>
++                  <td>{fmtN(q)} {it.unit}</td><td>{fmtN(it.onHand)} {it.unit}</td>
++                  <td>{it.onHand >= q ? <span className="bg-[#4a7c3f] text-white text-xs rounded px-2 py-0.5">OK</span> : <span className="bg-[#c0392b] text-white text-xs rounded px-2 py-0.5">Manque {fmtN(q - it.onHand)} {it.unit}</span>}</td>
++                </tr>
++              ))}
+             </tbody>
+           </table>
+-          <p className="text-xs text-gray-500 mt-3">Les prix ne sont pas encore disponibles : ils viendront du module Stock (tranche suivante).</p>
+         </section>
+       )}
+ 
+diff --git a/apps/web/app/(app)/recipes/settings/page.tsx b/apps/web/app/(app)/recipes/settings/page.tsx
+index 8f1f5c3..6004947 100644
+--- a/apps/web/app/(app)/recipes/settings/page.tsx
++++ b/apps/web/app/(app)/recipes/settings/page.tsx
+@@ -1,17 +1,32 @@
+ 'use client';
+ import { useEffect, useState } from 'react';
+-import { CALCS, INPUT_VARIABLES, STAGE_TYPES, STAGE_TYPE_LABEL, draftOf, fmtDuration, stagesOf } from '@/lib/recipe';
++import {
++  CalcVariable, InputVariable, STAGE_TYPE_LABEL, StageType, StageTypeDef, draftOf, fmtDuration, formulaVars, saveRecipeSetting, stagesOf,
++  useRecipeSettings, validateFormula,
++} from '@/lib/recipe';
+ 
+ const API = 'http://localhost:3001/api/v1';
+ const hdr = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
+ const TABS: [string, string][] = [['input', 'Variables de saisie'], ['calc', 'Variables calculées'], ['stages', "Types d'étape"], ['swap', "Remplacement d'ingrédient en masse"]];
++const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
++const num = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')));
++const inp = 'border rounded p-2 text-sm w-full';
++const th = 'p-3 text-gray-500';
++
++type IV = { orig?: string; name: string; measure: string; unit: string; rtype: InputVariable['rtype']; warn: string; tol: string };
++type CV = { orig?: string; name: string; unit: string; formula: string };
++type SV = { orig?: string; name: string; type: StageType; value: string; unit: 'h' | 'd'; repeat: boolean };
+ 
+ export default function RecipeSettings() {
++  const { inputVars, calcs, stageTypes, refresh } = useRecipeSettings();
+   const [tab, setTab] = useState('input');
++  const [msg, setMsg] = useState('');
++  const [iv, setIv] = useState<IV | null>(null);
++  const [cv, setCv] = useState<CV | null>(null);
++  const [sv, setSv] = useState<SV | null>(null);
+   const [names, setNames] = useState<string[]>([]);
+   const [from, setFrom] = useState('');
+   const [to, setTo] = useState('');
+-  const [msg, setMsg] = useState('');
+ 
+   async function loadIngredients() {
+     const res = await fetch(`${API}/production/recipes`, { headers: hdr() });
+@@ -29,6 +44,55 @@ export default function RecipeSettings() {
+     loadIngredients().catch(() => setMsg('API injoignable'));
+   }, []);
+ 
++  async function save(kind: 'input_variables' | 'calculated_variables' | 'stage_types', data: any[]) {
++    const err = await saveRecipeSetting(kind, data);
++    if (err) { setMsg(err); return false; }
++    setMsg('Enregistré'); refresh(); return true;
++  }
++
++  // ----- Variables de saisie -----
++  async function submitIv() {
++    if (!iv) return;
++    if (!iv.name.trim() || !iv.unit.trim()) { setMsg('Nom et unité requis'); return; }
++    const id = iv.orig ?? slug(iv.name);
++    if (!iv.orig && inputVars.some((v) => v.id === id)) { setMsg('Une variable avec ce nom existe déjà'); return; }
++    const row: InputVariable = { id, name: iv.name.trim(), measure: iv.measure.trim() || 'Autre', unit: iv.unit.trim(), rtype: iv.rtype, warn: num(iv.warn), tol: num(iv.tol) };
++    if (row.warn != null && row.tol != null && row.warn > row.tol) { setMsg("Le seuil d'alerte doit être inférieur au seuil hors spec"); return; }
++    if (await save('input_variables', iv.orig ? inputVars.map((v) => (v.id === iv.orig ? row : v)) : [...inputVars, row])) setIv(null);
++  }
++  async function deleteIv(v: InputVariable) {
++    const users = calcs.filter((c) => c.inputs.includes(v.id));
++    if (users.length) { setMsg(`Utilisée par la variable calculée : ${users.map((c) => c.name).join(', ')}`); return; }
++    if (confirm(`Supprimer « ${v.name} » ? Les recettes qui l'utilisent gardent leur libellé.`)) save('input_variables', inputVars.filter((x) => x.id !== v.id));
++  }
++
++  // ----- Variables calculées -----
++  async function submitCv() {
++    if (!cv) return;
++    if (!cv.name.trim()) { setMsg('Nom requis'); return; }
++    const err = validateFormula(cv.formula, inputVars.map((v) => v.id));
++    if (err) { setMsg(err); return; }
++    const id = cv.orig ?? slug(cv.name);
++    if (!cv.orig && calcs.some((c) => c.id === id)) { setMsg('Une variable avec ce nom existe déjà'); return; }
++    const row = { id, name: cv.name.trim(), unit: cv.unit.trim(), formula: cv.formula.trim() };
++    const next = cv.orig ? calcs.map((c) => (c.id === cv.orig ? row : c)) : [...calcs, row];
++    if (await save('calculated_variables', next.map(({ id, name, unit, formula }) => ({ id, name, unit, formula })))) setCv(null);
++  }
++  const deleteCv = (c: CalcVariable) => confirm(`Supprimer « ${c.name} » ?`) &&
++    save('calculated_variables', calcs.filter((x) => x.id !== c.id).map(({ id, name, unit, formula }) => ({ id, name, unit, formula })));
++
++  // ----- Types d'étape -----
++  async function submitSv() {
++    if (!sv) return;
++    const v = num(sv.value);
++    if (!sv.name.trim() || !v || v <= 0) { setMsg('Nom et durée requis'); return; }
++    if (stageTypes.some((t) => t.name.toLowerCase() === sv.name.trim().toLowerCase() && t.name !== sv.orig)) { setMsg('Un type avec ce nom existe déjà'); return; }
++    const row: StageTypeDef = { name: sv.name.trim(), type: sv.type, durationMin: Math.round(v * (sv.unit === 'd' ? 1440 : 60)), repeatPerTurn: sv.repeat };
++    if (await save('stage_types', sv.orig ? stageTypes.map((t) => (t.name === sv.orig ? row : t)) : [...stageTypes, row])) setSv(null);
++  }
++  const deleteSv = (t: StageTypeDef) => confirm(`Supprimer le type « ${t.name} » ? Les étapes déjà créées ne changent pas.`) && save('stage_types', stageTypes.filter((x) => x.name !== t.name));
++  const editSv = (t: StageTypeDef) => { const d = t.durationMin % 1440 === 0; setSv({ orig: t.name, name: t.name, type: t.type, value: String(d ? t.durationMin / 1440 : Math.round((t.durationMin / 60) * 10) / 10), unit: d ? 'd' : 'h', repeat: t.repeatPerTurn }); };
++
+   async function swap() {
+     if (!from || !to.trim()) { setMsg('Ingrédient source et de remplacement requis'); return; }
+     if (!confirm(`Remplacer « ${from} » par « ${to} » dans toutes les recettes (brouillons inclus) ?`)) return;
+@@ -38,39 +102,110 @@ export default function RecipeSettings() {
+     setMsg(`${changed} recette(s) modifiée(s)`); setFrom(''); setTo(''); loadIngredients();
+   }
+ 
+-  const th = 'p-3 text-gray-500';
++  const act = (edit: () => void, del: () => void) => (
++    <td className="space-x-3 text-xs pr-3 whitespace-nowrap"><button onClick={edit} className="underline">Modifier</button><button onClick={del} className="text-[#c0392b]">Supprimer</button></td>
++  );
++  const Modal = ({ title, close, children, ok }: { title: string; close: () => void; children: React.ReactNode; ok: () => void }) => (
++    <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++      <div className="bg-white rounded-xl w-full max-w-lg p-6 space-y-3 text-sm">
++        <div className="flex justify-between"><h3 className="text-lg font-semibold">{title}</h3><button onClick={close}>✕</button></div>
++        {children}
++        {msg && <p className="text-xs text-[#c0392b]">{msg}</p>}
++        <div className="flex gap-2 pt-2"><button onClick={ok} className="bg-denim text-white rounded px-4 py-2">Enregistrer</button><button onClick={close} className="underline">Annuler</button></div>
++      </div>
++    </div>
++  );
++
+   return (
+     <main className="p-8 text-denim max-w-5xl">
+       <a href="/recipes" className="text-sm underline">← Recettes</a>
+       <h1 className="text-2xl font-bold mt-2 mb-4">Paramètres et options</h1>
+       <div className="flex gap-2 mb-4 text-sm flex-wrap">
+-        {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-2 ${tab === k ? 'bg-denim text-white' : 'border bg-white'}`}>{l}</button>)}
++        {TABS.map(([k, l]) => <button key={k} onClick={() => { setTab(k); setMsg(''); }} className={`rounded px-3 py-2 ${tab === k ? 'bg-denim text-white' : 'border bg-white'}`}>{l}</button>)}
+       </div>
+-      {msg && <p className="text-sm text-[#d08a14] mb-3">{msg}</p>}
++      {msg && !iv && !cv && !sv && <p className="text-sm text-[#d08a14] mb-3">{msg}</p>}
+ 
+       <section className="bg-white rounded-xl shadow p-4 text-sm">
+-        {tab === 'input' && (
+-          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Mesure</th><th className={th}>Unité</th><th className={th}>Alerte ±</th><th className={th}>Hors spec ±</th></tr></thead>
+-            <tbody>{INPUT_VARIABLES.map((v) => <tr key={v.id} className="border-b last:border-0"><td className="p-3 font-medium">{v.name}</td><td>{v.measure}</td><td>{v.unit}</td><td>{v.warn ?? '—'}</td><td>{v.tol ?? '—'}</td></tr>)}</tbody></table>
+-        )}
+-        {tab === 'calc' && (
+-          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Unité</th><th className={th}>Calculée à partir de</th></tr></thead>
+-            <tbody>{CALCS.map((c) => <tr key={c.id} className="border-b last:border-0"><td className="p-3 font-medium">{c.name}</td><td>{c.unit}</td><td>{c.inputs.map((i) => INPUT_VARIABLES.find((v) => v.id === i)?.name ?? i).join(', ')}</td></tr>)}</tbody></table>
+-        )}
+-        {tab === 'stages' && (
+-          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Catégorie</th><th className={th}>Durée par défaut</th><th className={th}>Répété à chaque tour</th></tr></thead>
+-            <tbody>{STAGE_TYPES.map((t) => <tr key={t.name} className="border-b last:border-0"><td className="p-3 font-medium">{t.name}</td><td>{STAGE_TYPE_LABEL[t.type]}</td><td>{fmtDuration(t.durationMin)}</td><td>{t.repeatPerTurn ? 'Oui' : 'Non'}</td></tr>)}</tbody></table>
+-        )}
++        {tab === 'input' && (<>
++          <div className="flex justify-end mb-3"><button onClick={() => { setMsg(''); setIv({ name: '', measure: '', unit: '', rtype: 'custom', warn: '', tol: '' }); }} className="bg-denim text-white rounded px-3 py-2">+ Nouvelle variable</button></div>
++          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Identifiant</th><th className={th}>Mesure</th><th className={th}>Unité</th><th className={th}>Alerte ±</th><th className={th}>Hors spec ±</th><th /></tr></thead>
++            <tbody>{inputVars.map((v) => (
++              <tr key={v.id} className="border-b last:border-0"><td className="p-3 font-medium">{v.name}</td><td className="font-mono text-xs">{v.id}</td><td>{v.measure}</td><td>{v.unit}</td><td>{v.warn ?? '—'}</td><td>{v.tol ?? '—'}</td>
++                {act(() => { setMsg(''); setIv({ orig: v.id, name: v.name, measure: v.measure, unit: v.unit, rtype: v.rtype, warn: v.warn?.toString() ?? '', tol: v.tol?.toString() ?? '' }); }, () => deleteIv(v))}</tr>
++            ))}</tbody></table>
++        </>)}
++
++        {tab === 'calc' && (<>
++          <div className="flex justify-end mb-3"><button onClick={() => { setMsg(''); setCv({ name: '', unit: '', formula: '' }); }} className="bg-denim text-white rounded px-3 py-2">+ Nouvelle variable calculée</button></div>
++          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Unité</th><th className={th}>Formule</th><th className={th}>Variables utilisées</th><th /></tr></thead>
++            <tbody>{calcs.map((c) => (
++              <tr key={c.id} className="border-b last:border-0"><td className="p-3 font-medium">{c.name}</td><td>{c.unit}</td><td className="font-mono text-xs">{c.formula}</td>
++                <td>{c.inputs.map((i) => inputVars.find((v) => v.id === i)?.name ?? i).join(', ')}</td>
++                {act(() => { setMsg(''); setCv({ orig: c.id, name: c.name, unit: c.unit, formula: c.formula }); }, () => deleteCv(c))}</tr>
++            ))}</tbody></table>
++        </>)}
++
++        {tab === 'stages' && (<>
++          <div className="flex justify-end mb-3"><button onClick={() => { setMsg(''); setSv({ name: '', type: 'brewing', value: '1', unit: 'h', repeat: false }); }} className="bg-denim text-white rounded px-3 py-2">+ Nouveau type d'étape</button></div>
++          <table className="w-full text-left"><thead><tr className="border-b"><th className={th}>Nom</th><th className={th}>Catégorie</th><th className={th}>Durée par défaut</th><th className={th}>Répété à chaque tour</th><th /></tr></thead>
++            <tbody>{stageTypes.map((t) => (
++              <tr key={t.name} className="border-b last:border-0"><td className="p-3 font-medium">{t.name}</td><td>{STAGE_TYPE_LABEL[t.type]}</td><td>{fmtDuration(t.durationMin)}</td><td>{t.repeatPerTurn ? 'Oui' : 'Non'}</td>
++                {act(() => { setMsg(''); editSv(t); }, () => deleteSv(t))}</tr>
++            ))}</tbody></table>
++        </>)}
++
+         {tab === 'swap' && (
+           <div className="space-y-3 max-w-md">
+             <p className="text-gray-500">Remplace un ingrédient par un autre dans toutes les recettes, versions confirmées et brouillons.</p>
+-            <label className="block">Ingrédient à remplacer<select className="border rounded p-2 w-full" value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Choisir…</option>{names.map((n) => <option key={n}>{n}</option>)}</select></label>
+-            <label className="block">Remplacer par<input className="border rounded p-2 w-full" value={to} onChange={(e) => setTo(e.target.value)} list="ing-names" /></label>
++            <label className="block">Ingrédient à remplacer<select className={inp} value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Choisir…</option>{names.map((n) => <option key={n}>{n}</option>)}</select></label>
++            <label className="block">Remplacer par<input className={inp} value={to} onChange={(e) => setTo(e.target.value)} list="ing-names" /></label>
+             <datalist id="ing-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+             <button onClick={swap} className="bg-denim text-white rounded px-4 py-2">Remplacer partout</button>
+           </div>
+         )}
+       </section>
++
++      {iv && (
++        <Modal title={iv.orig ? 'Modifier la variable de saisie' : 'Nouvelle variable de saisie'} close={() => setIv(null)} ok={submitIv}>
++          <label>Nom *<input className={inp} value={iv.name} onChange={(e) => setIv({ ...iv, name: e.target.value })} /></label>
++          <div className="grid grid-cols-2 gap-2">
++            <label>Mesure<input className={inp} value={iv.measure} onChange={(e) => setIv({ ...iv, measure: e.target.value })} placeholder="Densité, Volume…" /></label>
++            <label>Unité *<input className={inp} value={iv.unit} onChange={(e) => setIv({ ...iv, unit: e.target.value })} placeholder="SG, °C, L…" /></label>
++          </div>
++          <label>Type de relevé<select className={inp} value={iv.rtype} onChange={(e) => setIv({ ...iv, rtype: e.target.value as IV['rtype'] })}>
++            <option value="density">Densité</option><option value="ph">pH</option><option value="temperature">Température</option><option value="custom">Autre</option></select></label>
++          <div className="grid grid-cols-2 gap-2">
++            <label>Seuil d'alerte ±<input className={inp} inputMode="decimal" value={iv.warn} onChange={(e) => setIv({ ...iv, warn: e.target.value })} /></label>
++            <label>Seuil hors spec ±<input className={inp} inputMode="decimal" value={iv.tol} onChange={(e) => setIv({ ...iv, tol: e.target.value })} /></label>
++          </div>
++          {iv.orig && <p className="text-xs text-gray-400">Identifiant : <span className="font-mono">{iv.orig}</span> (inchangé, utilisé dans les formules)</p>}
++        </Modal>
++      )}
++
++      {cv && (
++        <Modal title={cv.orig ? 'Modifier la variable calculée' : 'Nouvelle variable calculée'} close={() => setCv(null)} ok={submitCv}>
++          <label>Nom *<input className={inp} value={cv.name} onChange={(e) => setCv({ ...cv, name: e.target.value })} /></label>
++          <label>Unité<input className={inp} value={cv.unit} onChange={(e) => setCv({ ...cv, unit: e.target.value })} placeholder="%" /></label>
++          <label>Formule *<input className={`${inp} font-mono`} value={cv.formula} onChange={(e) => setCv({ ...cv, formula: e.target.value })} placeholder="(og - fg) * 131.25" /></label>
++          <div className="text-xs text-gray-500">Opérateurs : + - * / ^ ( ). Clique une variable pour l'insérer :
++            <div className="flex flex-wrap gap-1 mt-1">{inputVars.map((v) => <button key={v.id} type="button" onClick={() => setCv({ ...cv, formula: `${cv.formula}${cv.formula && !/[\s(]$/.test(cv.formula) ? ' ' : ''}${v.id}` })} className="border rounded px-2 py-0.5 font-mono" title={v.name}>{v.id}</button>)}</div>
++          </div>
++          {cv.formula.trim() && <p className="text-xs">{validateFormula(cv.formula, inputVars.map((v) => v.id)) ?? `✓ Formule valide (${formulaVars(cv.formula).length} variable(s))`}</p>}
++        </Modal>
++      )}
++
++      {sv && (
++        <Modal title={sv.orig ? "Modifier le type d'étape" : "Nouveau type d'étape"} close={() => setSv(null)} ok={submitSv}>
++          <label>Nom *<input className={inp} value={sv.name} onChange={(e) => setSv({ ...sv, name: e.target.value })} /></label>
++          <label>Catégorie<select className={inp} value={sv.type} onChange={(e) => setSv({ ...sv, type: e.target.value as StageType })}>
++            {(Object.keys(STAGE_TYPE_LABEL) as StageType[]).map((t) => <option key={t} value={t}>{STAGE_TYPE_LABEL[t]}</option>)}</select></label>
++          <div className="grid grid-cols-2 gap-2">
++            <label>Durée par défaut *<input className={inp} inputMode="decimal" value={sv.value} onChange={(e) => setSv({ ...sv, value: e.target.value })} /></label>
++            <label>Unité<select className={inp} value={sv.unit} onChange={(e) => setSv({ ...sv, unit: e.target.value as 'h' | 'd' })}><option value="h">heures</option><option value="d">jours</option></select></label>
++          </div>
++          <label className="block"><input type="checkbox" checked={sv.repeat} onChange={(e) => setSv({ ...sv, repeat: e.target.checked })} /> Répété à chaque tour</label>
++        </Modal>
++      )}
+     </main>
+   );
+ }
+diff --git a/apps/web/app/(app)/stock/[id]/page.tsx b/apps/web/app/(app)/stock/[id]/page.tsx
+new file mode 100644
+index 0000000..bcbc0e6
+--- /dev/null
++++ b/apps/web/app/(app)/stock/[id]/page.tsx
+@@ -0,0 +1,150 @@
++'use client';
++import { useEffect, useState } from 'react';
++import { useParams } from 'next/navigation';
++import StockNav from '@/components/StockNav';
++import { STOCK_UNITS } from '@/lib/recipe';
++import { SUBTYPE_LABEL, TYPE_LABEL, api, fmtMoney, fmtQty } from '@/lib/stock';
++
++const inp = 'border rounded p-2 text-sm w-full';
++const KIND: Record<string, string> = { receipt: 'Réception', adjustment: 'Ajustement', consumption: 'Consommation' };
++
++export default function StockItemPage() {
++  const { id } = useParams<{ id: string }>();
++  const [it, setIt] = useState<any>(null);
++  const [suppliers, setSuppliers] = useState<any[]>([]);
++  const [locs, setLocs] = useState<any[]>([]);
++  const [error, setError] = useState('');
++  const [adj, setAdj] = useState<{ batchId: string; mode: 'batch' | 'add' | 'remove'; qty: string; reason: string; cost: string; code: string; expiry: string } | null>(null);
++  const [ed, setEd] = useState<any>(null);
++
++  async function load() {
++    const [a, b, c] = await Promise.all([api(`/inventory/stock-items/${id}`), api<any[]>('/inventory/suppliers'), api<any[]>('/inventory/locations')]);
++    if (!a.ok) { setError(a.error); return; }
++    setIt(a.data); setSuppliers(b.data ?? []); setLocs(c.data ?? []);
++  }
++  useEffect(() => { load(); }, [id]);
++
++  async function submitAdj() {
++    if (!adj) return;
++    setError('');
++    if (!adj.reason.trim()) { setError('Une raison est obligatoire (traçabilité)'); return; }
++    const body: any = { reason: adj.reason };
++    if (adj.mode === 'batch') { body.batchId = adj.batchId; body.newQuantity = adj.qty; if (adj.cost) body.costPerUnit = adj.cost; }
++    else if (adj.mode === 'add') { body.delta = adj.qty; body.costPerUnit = adj.cost || undefined; body.batchCode = adj.code || undefined; body.expiryDate = adj.expiry || undefined; }
++    else body.delta = -Math.abs(Number(adj.qty.replace(',', '.')));
++    const r = await api(`/inventory/stock-items/${id}/adjust`, { method: 'POST', body });
++    if (!r.ok) { setError(r.error); return; }
++    setAdj(null); load();
++  }
++  async function saveEdit() {
++    const r = await api(`/inventory/stock-items/${id}`, { method: 'PATCH', body: ed });
++    if (!r.ok) { setError(r.error); return; }
++    setEd(null); load();
++  }
++
++  if (!it) return <main className="p-8">{error || 'Chargement…'}</main>;
++  const sup = suppliers.find((s) => s.id === it.supplierId);
++  const locName = (lid: string | null) => locs.find((l) => l.id === lid)?.name ?? '—';
++  const low = it.reorderLevel != null && it.onHand <= it.reorderLevel;
++  const Card = ({ l, children }: { l: string; children: React.ReactNode }) => <div className="bg-white rounded-lg border p-4"><div className="text-xs text-gray-500 mb-1">{l}</div><div className="font-medium">{children}</div></div>;
++
++  return (
++    <main className="p-8 text-denim max-w-6xl">
++      <div className="flex items-center justify-between mb-4">
++        <h1 className="text-2xl font-bold">{it.name}{it.obsolete && <span className="ml-3 text-xs bg-[#d08a14] text-white rounded px-2 py-0.5 align-middle">Obsolète</span>}</h1>
++        <div className="flex gap-2 text-sm">
++          <button onClick={() => { setError(''); setAdj({ batchId: '', mode: 'add', qty: '', reason: '', cost: '', code: '', expiry: '' }); }} className="bg-denim text-white rounded px-4 py-2">Ajuster le stock</button>
++          <button onClick={() => { setError(''); setEd({ name: it.name, type: it.type, subType: it.subType ?? '', unit: it.unit, costPerUnit: String(it.costPerUnit), reorderLevel: it.reorderLevel ?? '', sku: it.sku ?? '', supplierId: it.supplierId ?? '', batchTracked: it.batchTracked, notes: it.notes ?? '' }); }} className="border rounded px-4 py-2 bg-white">Modifier</button>
++          <button onClick={async () => { const r = await api(`/inventory/stock-items/${id}`, { method: 'PATCH', body: { obsolete: !it.obsolete } }); if (r.ok) load(); else setError(r.error); }} className="border rounded px-4 py-2 bg-white">{it.obsolete ? 'Réactiver' : 'Marquer obsolète'}</button>
++        </div>
++      </div>
++      <StockNav />
++      {error && !adj && !ed && <p className="text-red-600 text-sm mb-3">{error}</p>}
++      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
++        <Card l="En stock"><span className={low ? 'text-[#c0392b]' : ''}>{fmtQty(it.onHand)} {it.unit}{low && ' ⚠ sous le seuil'}</span></Card>
++        <Card l="Coût actuel">{fmtMoney(it.costPerUnit)} / {it.unit}</Card>
++        <Card l="Valeur du stock">{fmtMoney(it.batches.reduce((s: number, b: any) => s + b.quantity * b.costPerUnit, 0))}</Card>
++        <Card l="Type">{TYPE_LABEL[it.type] ?? it.type}{it.subType ? ` · ${SUBTYPE_LABEL[it.subType] ?? it.subType}` : ''}</Card>
++        <Card l="Seuil de réappro">{it.reorderLevel != null ? `${fmtQty(it.reorderLevel)} ${it.unit}` : '—'}</Card>
++        <Card l="Fournisseur">{sup?.name ?? '—'}</Card>
++        <Card l="SKU">{it.sku ?? '—'}</Card>
++        <Card l="Suivi par lot">{it.batchTracked ? 'Oui' : 'Non'}</Card>
++      </div>
++
++      <section className="bg-white rounded-xl shadow mb-6">
++        <h2 className="font-semibold p-4 border-b">Lots en stock</h2>
++        <table className="w-full text-left text-sm">
++          <thead><tr className="border-b text-gray-500"><th className="p-3">Lot</th><th>Quantité</th><th>Coût unitaire</th><th>Péremption</th><th>Emplacement</th><th>Reçu le</th><th /></tr></thead>
++          <tbody>
++            {it.batches.map((b: any) => (
++              <tr key={b.id} className="border-b last:border-0">
++                <td className="p-3 font-medium">{b.batchCode ?? '—'}</td><td>{fmtQty(b.quantity)} {it.unit}</td><td>{fmtMoney(b.costPerUnit)}</td>
++                <td>{b.expiryDate ?? '—'}</td><td>{locName(b.locationId)}</td><td>{String(b.createdAt).slice(0, 10)}</td>
++                <td className="pr-3"><button className="underline text-xs" onClick={() => { setError(''); setAdj({ batchId: b.id, mode: 'batch', qty: String(b.quantity), reason: '', cost: String(b.costPerUnit), code: '', expiry: '' }); }}>Corriger</button></td>
++              </tr>
++            ))}
++            {it.batches.length === 0 && <tr><td colSpan={7} className="p-4 text-gray-400">Aucun stock. Enregistre une réception (goods in) ou ajuste le stock.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++
++      <section className="bg-white rounded-xl shadow">
++        <h2 className="font-semibold p-4 border-b">Historique des mouvements</h2>
++        <table className="w-full text-left text-sm">
++          <thead><tr className="border-b text-gray-500"><th className="p-3">Date</th><th>Type</th><th>Variation</th><th>Raison</th></tr></thead>
++          <tbody>
++            {it.movements.map((m: any) => (
++              <tr key={m.id} className="border-b last:border-0"><td className="p-3">{new Date(m.createdAt).toLocaleString('fr-FR')}</td><td>{KIND[m.kind] ?? m.kind}</td>
++                <td className={m.delta < 0 ? 'text-[#c0392b]' : 'text-[#4a7c3f]'}>{m.delta > 0 ? '+' : ''}{fmtQty(m.delta)} {it.unit}</td><td>{m.reason ?? '—'}</td></tr>
++            ))}
++            {it.movements.length === 0 && <tr><td colSpan={4} className="p-4 text-gray-400">Aucun mouvement.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++
++      {adj && (
++        <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++          <div className="bg-white rounded-xl w-full max-w-md p-6 space-y-3 text-sm">
++            <div className="flex justify-between"><h3 className="text-lg font-semibold">{adj.mode === 'batch' ? 'Corriger le lot' : 'Ajuster le stock'}</h3><button onClick={() => setAdj(null)}>✕</button></div>
++            {adj.mode !== 'batch' && (
++              <div className="flex gap-4"><label><input type="radio" checked={adj.mode === 'add'} onChange={() => setAdj({ ...adj, mode: 'add' })} /> Ajouter</label><label><input type="radio" checked={adj.mode === 'remove'} onChange={() => setAdj({ ...adj, mode: 'remove' })} /> Retirer (FIFO)</label></div>
++            )}
++            <label>{adj.mode === 'batch' ? 'Nouvelle quantité' : 'Quantité'} ({it.unit})<input className={inp} inputMode="decimal" value={adj.qty} onChange={(e) => setAdj({ ...adj, qty: e.target.value })} /></label>
++            {adj.mode !== 'remove' && <label>Coût unitaire (€)<input className={inp} inputMode="decimal" value={adj.cost} onChange={(e) => setAdj({ ...adj, cost: e.target.value })} placeholder={String(it.costPerUnit)} /></label>}
++            {adj.mode === 'add' && (<div className="grid grid-cols-2 gap-2">
++              <label>Code de lot<input className={inp} value={adj.code} onChange={(e) => setAdj({ ...adj, code: e.target.value })} /></label>
++              <label>Péremption<input type="date" className={inp} value={adj.expiry} onChange={(e) => setAdj({ ...adj, expiry: e.target.value })} /></label></div>)}
++            <label>Raison du changement *<input className={inp} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="ex. Inventaire, perte, prêt à une autre brasserie" /></label>
++            {error && <p className="text-xs text-[#c0392b]">{error}</p>}
++            <div className="flex gap-2 pt-2"><button onClick={submitAdj} className="bg-denim text-white rounded px-4 py-2">Enregistrer</button><button onClick={() => setAdj(null)} className="underline">Annuler</button></div>
++          </div>
++        </div>
++      )}
++
++      {ed && (
++        <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++          <div className="bg-white rounded-xl w-full max-w-lg p-6 space-y-3 text-sm">
++            <div className="flex justify-between"><h3 className="text-lg font-semibold">Modifier le stock item</h3><button onClick={() => setEd(null)}>✕</button></div>
++            <label>Nom *<input className={inp} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></label>
++            <div className="grid grid-cols-3 gap-2">
++              <label>Type<select className={inp} value={ed.type} onChange={(e) => setEd({ ...ed, type: e.target.value })}>{Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
++              <label>Sous-type<select className={inp} value={ed.subType} onChange={(e) => setEd({ ...ed, subType: e.target.value })}><option value="">—</option>{Object.entries(SUBTYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
++              <label>Unité<select className={inp} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>{STOCK_UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
++            </div>
++            <div className="grid grid-cols-2 gap-2">
++              <label>Coût actuel / unité (€)<input className={inp} inputMode="decimal" value={ed.costPerUnit} onChange={(e) => setEd({ ...ed, costPerUnit: e.target.value })} /></label>
++              <label>Seuil de réappro<input className={inp} inputMode="decimal" value={ed.reorderLevel} onChange={(e) => setEd({ ...ed, reorderLevel: e.target.value })} /></label>
++              <label>Fournisseur<select className={inp} value={ed.supplierId} onChange={(e) => setEd({ ...ed, supplierId: e.target.value })}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
++              <label>SKU<input className={inp} value={ed.sku} onChange={(e) => setEd({ ...ed, sku: e.target.value })} /></label>
++            </div>
++            <label className="block"><input type="checkbox" checked={ed.batchTracked} onChange={(e) => setEd({ ...ed, batchTracked: e.target.checked })} /> Suivi par lot</label>
++            <label>Notes<textarea className={inp} rows={2} value={ed.notes} onChange={(e) => setEd({ ...ed, notes: e.target.value })} /></label>
++            <p className="text-xs text-gray-400">Changer l'unité ne convertit pas les quantités déjà en stock.</p>
++            {error && <p className="text-xs text-[#c0392b]">{error}</p>}
++            <div className="flex gap-2 pt-2"><button onClick={saveEdit} className="bg-denim text-white rounded px-4 py-2">Enregistrer</button><button onClick={() => setEd(null)} className="underline">Annuler</button></div>
++          </div>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/apps/web/app/(app)/stock/page.tsx b/apps/web/app/(app)/stock/page.tsx
+new file mode 100644
+index 0000000..d2b3834
+--- /dev/null
++++ b/apps/web/app/(app)/stock/page.tsx
+@@ -0,0 +1,101 @@
++'use client';
++import { useEffect, useState } from 'react';
++import StockNav from '@/components/StockNav';
++import { STOCK_UNITS, StockItemLite } from '@/lib/recipe';
++import { SUBTYPE_LABEL, TYPE_LABEL, api, fmtMoney, fmtQty } from '@/lib/stock';
++
++type NI = { name: string; type: string; subType: string; unit: string; batchTracked: boolean; reorderLevel: string; costPerUnit: string; sku: string; supplierId: string };
++const empty: NI = { name: '', type: 'ingredient', subType: 'malt', unit: 'kg', batchTracked: false, reorderLevel: '', costPerUnit: '', sku: '', supplierId: '' };
++const inp = 'border rounded p-2 text-sm w-full';
++
++export default function StockItems() {
++  const [items, setItems] = useState<StockItemLite[]>([]);
++  const [suppliers, setSuppliers] = useState<any[]>([]);
++  const [q, setQ] = useState('');
++  const [type, setType] = useState('');
++  const [showObsolete, setShowObsolete] = useState(false);
++  const [ni, setNi] = useState<NI | null>(null);
++  const [error, setError] = useState('');
++
++  async function load() {
++    const [a, b] = await Promise.all([api<StockItemLite[]>('/inventory/stock-items'), api<any[]>('/inventory/suppliers')]);
++    if (!a.ok) { setError(a.error); return; }
++    setItems(a.data!); setSuppliers(b.data ?? []);
++  }
++  useEffect(() => { load(); }, []);
++
++  async function create() {
++    if (!ni) return;
++    setError('');
++    const r = await api('/inventory/stock-items', { method: 'POST', body: { ...ni, subType: ni.type === 'ingredient' ? ni.subType : null, reorderLevel: ni.reorderLevel, costPerUnit: ni.costPerUnit || 0, supplierId: ni.supplierId || null } });
++    if (!r.ok) { setError(r.error); return; }
++    setNi(null); load();
++  }
++
++  const rows = items.filter((i) => (showObsolete || !i.obsolete) && (!type || i.type === type) && (!q.trim() || i.name.toLowerCase().includes(q.toLowerCase())));
++  const low = (i: StockItemLite) => i.reorderLevel != null && i.onHand <= i.reorderLevel;
++  const supName = (id: string | null) => suppliers.find((s) => s.id === id)?.name ?? '—';
++
++  return (
++    <main className="p-8 text-denim max-w-6xl">
++      <div className="flex items-center justify-between mb-4">
++        <h1 className="text-3xl font-bold">Stock</h1>
++        <button onClick={() => { setError(''); setNi({ ...empty }); }} className="bg-denim text-white rounded px-4 py-2 text-sm">+ Nouveau stock item</button>
++      </div>
++      <StockNav />
++      {error && !ni && <p className="text-red-600 text-sm mb-3">{error}</p>}
++      <div className="flex gap-3 items-center mb-3 text-sm flex-wrap">
++        <input className="border rounded p-2 w-64 bg-white" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
++        <select className="border rounded p-2 bg-white" value={type} onChange={(e) => setType(e.target.value)}>
++          <option value="">Tous les types</option>{Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
++        </select>
++        <label><input type="checkbox" checked={showObsolete} onChange={(e) => setShowObsolete(e.target.checked)} /> Afficher les obsolètes</label>
++        <span className="ml-auto text-gray-500">{rows.length} item(s)</span>
++      </div>
++      <section className="bg-white rounded-xl shadow overflow-x-auto">
++        <table className="w-full text-left text-sm">
++          <thead><tr className="border-b text-gray-500"><th className="p-3">Nom</th><th>Type</th><th>En stock</th><th>Réappro</th><th>Coût unitaire</th><th>Valeur</th><th>Fournisseur</th></tr></thead>
++          <tbody>
++            {rows.map((i) => (
++              <tr key={i.id} className="border-b last:border-0 hover:bg-blue-50">
++                <td className="p-3 font-medium"><a href={`/stock/${i.id}`} className="underline">{i.name}</a>{i.obsolete && <span className="ml-2 text-xs bg-[#d08a14] text-white rounded px-2 py-0.5">Obsolète</span>}</td>
++                <td>{TYPE_LABEL[i.type] ?? i.type}{i.subType ? ` · ${SUBTYPE_LABEL[i.subType] ?? i.subType}` : ''}</td>
++                <td className={low(i) ? 'text-[#c0392b] font-semibold' : ''}>{fmtQty(i.onHand)} {i.unit}{low(i) && ' ⚠'}</td>
++                <td>{i.reorderLevel != null ? `${fmtQty(i.reorderLevel)} ${i.unit}` : '—'}</td>
++                <td>{fmtMoney(i.costPerUnit)}/{i.unit}</td>
++                <td>{fmtMoney(i.onHand * i.costPerUnit)}</td>
++                <td>{supName(i.supplierId)}</td>
++              </tr>
++            ))}
++            {rows.length === 0 && <tr><td colSpan={7} className="p-4 text-gray-400">Aucun stock item. Crée-en un, puis enregistre une réception pour alimenter le stock.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++
++      {ni && (
++        <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++          <div className="bg-white rounded-xl w-full max-w-lg p-6 space-y-3 text-sm">
++            <div className="flex justify-between"><h3 className="text-lg font-semibold">Nouveau stock item</h3><button onClick={() => setNi(null)}>✕</button></div>
++            <label>Nom *<input className={inp} value={ni.name} onChange={(e) => setNi({ ...ni, name: e.target.value })} placeholder="ex. Maris Otter" /></label>
++            <div className="grid grid-cols-2 gap-2">
++              <label>Type<select className={inp} value={ni.type} onChange={(e) => setNi({ ...ni, type: e.target.value })}>{Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
++              {ni.type === 'ingredient' && <label>Sous-type<select className={inp} value={ni.subType} onChange={(e) => setNi({ ...ni, subType: e.target.value })}>{Object.entries(SUBTYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
++            </div>
++            <div className="grid grid-cols-3 gap-2">
++              <label>Unité *<select className={inp} value={ni.unit} onChange={(e) => setNi({ ...ni, unit: e.target.value })}>{STOCK_UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
++              <label>Coût / unité (€)<input className={inp} inputMode="decimal" value={ni.costPerUnit} onChange={(e) => setNi({ ...ni, costPerUnit: e.target.value })} /></label>
++              <label>Seuil de réappro<input className={inp} inputMode="decimal" value={ni.reorderLevel} onChange={(e) => setNi({ ...ni, reorderLevel: e.target.value })} /></label>
++            </div>
++            <div className="grid grid-cols-2 gap-2">
++              <label>Fournisseur<select className={inp} value={ni.supplierId} onChange={(e) => setNi({ ...ni, supplierId: e.target.value })}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
++              <label>SKU<input className={inp} value={ni.sku} onChange={(e) => setNi({ ...ni, sku: e.target.value })} /></label>
++            </div>
++            <label className="block"><input type="checkbox" checked={ni.batchTracked} onChange={(e) => setNi({ ...ni, batchTracked: e.target.checked })} /> Suivi par lot (code de lot obligatoire à la réception)</label>
++            {error && <p className="text-xs text-[#c0392b]">{error}</p>}
++            <div className="flex gap-2 pt-2"><button onClick={create} className="bg-denim text-white rounded px-4 py-2">Créer</button><button onClick={() => setNi(null)} className="underline">Annuler</button></div>
++          </div>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/apps/web/app/(app)/stock/receipts/page.tsx b/apps/web/app/(app)/stock/receipts/page.tsx
+new file mode 100644
+index 0000000..2721192
+--- /dev/null
++++ b/apps/web/app/(app)/stock/receipts/page.tsx
+@@ -0,0 +1,103 @@
++'use client';
++import { useEffect, useState } from 'react';
++import StockNav from '@/components/StockNav';
++import { StockItemLite } from '@/lib/recipe';
++import { api, fmtMoney, fmtQty } from '@/lib/stock';
++
++type Line = { stockItemId: string; quantity: string; costPerUnit: string; batchCode: string; expiryDate: string };
++const emptyLine = (): Line => ({ stockItemId: '', quantity: '', costPerUnit: '', batchCode: '', expiryDate: '' });
++const inp = 'border rounded p-2 text-sm w-full';
++
++export default function Receipts() {
++  const [receipts, setReceipts] = useState<any[]>([]);
++  const [items, setItems] = useState<StockItemLite[]>([]);
++  const [suppliers, setSuppliers] = useState<any[]>([]);
++  const [locs, setLocs] = useState<any[]>([]);
++  const [form, setForm] = useState<{ reference: string; supplierId: string; locationId: string; receivedAt: string; notes: string; lines: Line[] } | null>(null);
++  const [error, setError] = useState('');
++
++  async function load() {
++    const [a, b, c, d] = await Promise.all([api<any[]>('/inventory/receipts'), api<StockItemLite[]>('/inventory/stock-items'), api<any[]>('/inventory/suppliers'), api<any[]>('/inventory/locations')]);
++    if (!a.ok) { setError(a.error); return; }
++    setReceipts(a.data!); setItems(b.data ?? []); setSuppliers(c.data ?? []); setLocs(d.data ?? []);
++  }
++  useEffect(() => { load(); }, []);
++
++  const item = (id: string) => items.find((i) => i.id === id);
++  const setLine = (i: number, p: Partial<Line>) => form && setForm({ ...form, lines: form.lines.map((l, k) => (k === i ? { ...l, ...p } : l)) });
++
++  async function submit() {
++    if (!form) return;
++    setError('');
++    const lines = form.lines.filter((l) => l.stockItemId || l.quantity);
++    if (!lines.length) { setError('Ajoute au moins une ligne'); return; }
++    for (const l of lines) {
++      const it = item(l.stockItemId);
++      if (!it) { setError('Choisis un stock item sur chaque ligne'); return; }
++      if (!(Number(l.quantity.replace(',', '.')) > 0)) { setError(`Quantité invalide pour ${it.name}`); return; }
++      if (it.batchTracked && !l.batchCode.trim()) { setError(`Code de lot requis pour ${it.name}`); return; }
++    }
++    const r = await api('/inventory/receipts', { method: 'POST', body: { ...form, supplierId: form.supplierId || null, locationId: form.locationId || null, lines } });
++    if (!r.ok) { setError(r.error); return; }
++    setForm(null); load();
++  }
++
++  return (
++    <main className="p-8 text-denim max-w-6xl">
++      <div className="flex items-center justify-between mb-4">
++        <h1 className="text-3xl font-bold">Stock</h1>
++        <button onClick={() => { setError(''); setForm({ reference: '', supplierId: '', locationId: '', receivedAt: new Date().toISOString().slice(0, 10), notes: '', lines: [emptyLine()] }); }} className="bg-denim text-white rounded px-4 py-2 text-sm">+ Nouvelle réception</button>
++      </div>
++      <StockNav />
++      {error && !form && <p className="text-red-600 text-sm mb-3">{error}</p>}
++      <section className="bg-white rounded-xl shadow overflow-x-auto">
++        <table className="w-full text-left text-sm">
++          <thead><tr className="border-b text-gray-500"><th className="p-3">Date</th><th>Référence</th><th>Fournisseur</th><th>Emplacement</th><th>Lignes</th><th>Total</th><th>Statut</th></tr></thead>
++          <tbody>
++            {receipts.map((r) => (
++              <tr key={r.id} className="border-b last:border-0 align-top">
++                <td className="p-3">{r.receivedAt}</td><td>{r.reference ?? '—'}</td><td>{suppliers.find((s) => s.id === r.supplierId)?.name ?? '—'}</td><td>{locs.find((l) => l.id === r.locationId)?.name ?? '—'}</td>
++                <td>{r.lines.map((l: any, i: number) => <div key={i}>{fmtQty(l.quantity)} {item(l.stockItemId)?.unit} · {item(l.stockItemId)?.name ?? '?'}{l.batchCode ? ` (${l.batchCode})` : ''}</div>)}</td>
++                <td>{fmtMoney(r.totalCost)}</td><td><span className="bg-[#4a7c3f] text-white text-xs rounded px-2 py-0.5">Ajoutée au stock</span></td>
++              </tr>
++            ))}
++            {receipts.length === 0 && <tr><td colSpan={7} className="p-4 text-gray-400">Aucune réception.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++
++      {form && (
++        <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++          <div className="bg-white rounded-xl w-full max-w-3xl p-6 space-y-3 text-sm">
++            <div className="flex justify-between"><h3 className="text-lg font-semibold">Nouvelle réception</h3><button onClick={() => setForm(null)}>✕</button></div>
++            <div className="grid grid-cols-2 gap-3">
++              <label>Référence (n° BL)<input className={inp} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
++              <label>Date de réception<input type="date" className={inp} value={form.receivedAt} onChange={(e) => setForm({ ...form, receivedAt: e.target.value })} /></label>
++              <label>Fournisseur<select className={inp} value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
++              <label>Emplacement<select className={inp} value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })}><option value="">—</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
++            </div>
++            <table className="w-full text-left"><thead><tr className="text-gray-500"><th>Stock item</th><th>Quantité</th><th>Coût / unité (€)</th><th>Lot</th><th>Péremption</th><th /></tr></thead>
++              <tbody>{form.lines.map((l, i) => {
++                const it = item(l.stockItemId);
++                return (
++                  <tr key={i}>
++                    <td className="pr-2"><select className={inp} value={l.stockItemId} onChange={(e) => { const x = item(e.target.value); setLine(i, { stockItemId: e.target.value, costPerUnit: x ? String(x.costPerUnit) : '' }); }}>
++                      <option value="">Choisir…</option>{items.filter((x) => !x.obsolete).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></td>
++                    <td className="pr-2"><div className="flex items-center gap-1"><input className={inp} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} /><span className="text-xs text-gray-500">{it?.unit}</span></div></td>
++                    <td className="pr-2"><input className={inp} inputMode="decimal" value={l.costPerUnit} onChange={(e) => setLine(i, { costPerUnit: e.target.value })} /></td>
++                    <td className="pr-2"><input className={inp} value={l.batchCode} placeholder={it?.batchTracked ? 'requis' : ''} onChange={(e) => setLine(i, { batchCode: e.target.value })} /></td>
++                    <td className="pr-2"><input type="date" className={inp} value={l.expiryDate} onChange={(e) => setLine(i, { expiryDate: e.target.value })} /></td>
++                    <td><button onClick={() => setForm({ ...form, lines: form.lines.filter((_, k) => k !== i) })} className="text-[#c0392b]">✕</button></td>
++                  </tr>
++                );
++              })}</tbody></table>
++            <button onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine()] })} className="border rounded px-3 py-1">+ Ajouter une ligne</button>
++            <label className="block">Notes<textarea className={inp} rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
++            {error && <p className="text-xs text-[#c0392b]">{error}</p>}
++            <div className="flex gap-2 pt-2"><button onClick={submit} className="bg-denim text-white rounded px-4 py-2">Ajouter au stock</button><button onClick={() => setForm(null)} className="underline">Annuler</button></div>
++          </div>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/apps/web/app/(app)/stock/suppliers/page.tsx b/apps/web/app/(app)/stock/suppliers/page.tsx
+new file mode 100644
+index 0000000..bd5d38b
+--- /dev/null
++++ b/apps/web/app/(app)/stock/suppliers/page.tsx
+@@ -0,0 +1,79 @@
++'use client';
++import { useEffect, useState } from 'react';
++import StockNav from '@/components/StockNav';
++import { api } from '@/lib/stock';
++
++const inp = 'border rounded p-2 text-sm w-full';
++type SF = { id?: string; name: string; email: string; phone: string; notes: string };
++
++export default function Suppliers() {
++  const [suppliers, setSuppliers] = useState<any[]>([]);
++  const [locs, setLocs] = useState<any[]>([]);
++  const [sf, setSf] = useState<SF | null>(null);
++  const [loc, setLoc] = useState('');
++  const [error, setError] = useState('');
++
++  async function load() {
++    const [a, b] = await Promise.all([api<any[]>('/inventory/suppliers'), api<any[]>('/inventory/locations')]);
++    if (!a.ok) { setError(a.error); return; }
++    setSuppliers(a.data!); setLocs(b.data ?? []);
++  }
++  useEffect(() => { load(); }, []);
++
++  async function saveSupplier() {
++    if (!sf) return;
++    const body = { name: sf.name, email: sf.email, phone: sf.phone, notes: sf.notes };
++    const r = sf.id ? await api(`/inventory/suppliers/${sf.id}`, { method: 'PATCH', body }) : await api('/inventory/suppliers', { method: 'POST', body });
++    if (!r.ok) { setError(r.error); return; }
++    setSf(null); setError(''); load();
++  }
++  async function addLoc() {
++    if (!loc.trim()) return;
++    const r = await api('/inventory/locations', { method: 'POST', body: { name: loc } });
++    if (!r.ok) { setError(r.error); return; }
++    setLoc(''); setError(''); load();
++  }
++
++  return (
++    <main className="p-8 text-denim max-w-5xl">
++      <div className="flex items-center justify-between mb-4">
++        <h1 className="text-3xl font-bold">Stock</h1>
++        <button onClick={() => { setError(''); setSf({ name: '', email: '', phone: '', notes: '' }); }} className="bg-denim text-white rounded px-4 py-2 text-sm">+ Nouveau fournisseur</button>
++      </div>
++      <StockNav />
++      {error && !sf && <p className="text-red-600 text-sm mb-3">{error}</p>}
++      <section className="bg-white rounded-xl shadow mb-6">
++        <h2 className="font-semibold p-4 border-b">Fournisseurs</h2>
++        <table className="w-full text-left text-sm">
++          <thead><tr className="border-b text-gray-500"><th className="p-3">Nom</th><th>Email</th><th>Téléphone</th><th>Notes</th><th /></tr></thead>
++          <tbody>
++            {suppliers.map((s) => (
++              <tr key={s.id} className="border-b last:border-0"><td className="p-3 font-medium">{s.name}</td><td>{s.email ?? '—'}</td><td>{s.phone ?? '—'}</td><td className="text-gray-500">{s.notes ?? ''}</td>
++                <td className="pr-3"><button className="underline text-xs" onClick={() => { setError(''); setSf({ id: s.id, name: s.name, email: s.email ?? '', phone: s.phone ?? '', notes: s.notes ?? '' }); }}>Modifier</button></td></tr>
++            ))}
++            {suppliers.length === 0 && <tr><td colSpan={5} className="p-4 text-gray-400">Aucun fournisseur.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++      <section className="bg-white rounded-xl shadow p-4">
++        <h2 className="font-semibold mb-3">Emplacements de stock</h2>
++        <div className="flex gap-2 flex-wrap mb-3">{locs.map((l) => <span key={l.id} className="border rounded px-3 py-1 text-sm">{l.name}</span>)}{locs.length === 0 && <span className="text-sm text-gray-400">Aucun emplacement.</span>}</div>
++        <div className="flex gap-2 max-w-sm"><input className={inp} placeholder="Nouvel emplacement (ex. Magasin, Chambre froide)" value={loc} onChange={(e) => setLoc(e.target.value)} /><button onClick={addLoc} className="bg-denim text-white rounded px-3 text-sm">Ajouter</button></div>
++      </section>
++
++      {sf && (
++        <div className="fixed inset-0 bg-black/40 flex items-start justify-center overflow-y-auto p-8 z-50">
++          <div className="bg-white rounded-xl w-full max-w-md p-6 space-y-3 text-sm">
++            <div className="flex justify-between"><h3 className="text-lg font-semibold">{sf.id ? 'Modifier' : 'Nouveau'} fournisseur</h3><button onClick={() => setSf(null)}>✕</button></div>
++            <label>Nom *<input className={inp} value={sf.name} onChange={(e) => setSf({ ...sf, name: e.target.value })} /></label>
++            <label>Email<input className={inp} value={sf.email} onChange={(e) => setSf({ ...sf, email: e.target.value })} /></label>
++            <label>Téléphone<input className={inp} value={sf.phone} onChange={(e) => setSf({ ...sf, phone: e.target.value })} /></label>
++            <label>Notes<textarea className={inp} rows={2} value={sf.notes} onChange={(e) => setSf({ ...sf, notes: e.target.value })} /></label>
++            {error && <p className="text-xs text-[#c0392b]">{error}</p>}
++            <div className="flex gap-2 pt-2"><button onClick={saveSupplier} className="bg-denim text-white rounded px-4 py-2">Enregistrer</button><button onClick={() => setSf(null)} className="underline">Annuler</button></div>
++          </div>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/apps/web/components/Sidebar.tsx b/apps/web/components/Sidebar.tsx
+index a0cad67..0e216e1 100644
+--- a/apps/web/components/Sidebar.tsx
++++ b/apps/web/components/Sidebar.tsx
+@@ -5,6 +5,7 @@ const items = [
+   ['Tableau de bord', '/dashboard'],
+   ['Production', '/production'],
+   ['Recettes', '/recipes'],
++  ['Stock', '/stock'],
+   ['Brassins', '/brew-sheet'],
+ ];
+ 
+diff --git a/apps/web/components/StockNav.tsx b/apps/web/components/StockNav.tsx
+new file mode 100644
+index 0000000..1947422
+--- /dev/null
++++ b/apps/web/components/StockNav.tsx
+@@ -0,0 +1,14 @@
++'use client';
++import { usePathname } from 'next/navigation';
++
++const tabs: [string, string][] = [['Stock items', '/stock'], ['Réceptions (goods in)', '/stock/receipts'], ['Fournisseurs et emplacements', '/stock/suppliers']];
++
++export default function StockNav() {
++  const path = usePathname();
++  const active = (href: string) => (href === '/stock' ? path === '/stock' || /^\/stock\/(?!receipts|suppliers)/.test(path) : path.startsWith(href));
++  return (
++    <div className="flex gap-2 mb-6 text-sm flex-wrap">
++      {tabs.map(([l, h]) => <a key={h} href={h} className={`rounded px-3 py-2 ${active(h) ? 'bg-denim text-white' : 'border bg-white'}`}>{l}</a>)}
++    </div>
++  );
++}
+diff --git a/apps/web/lib/recipe.ts b/apps/web/lib/recipe.ts
+index 898ba13..56cd3b1 100644
+--- a/apps/web/lib/recipe.ts
++++ b/apps/web/lib/recipe.ts
+@@ -6,14 +6,15 @@ export type Action = {
+   category?: Category; variableId?: string; calcId?: string;
+   rtype?: 'density' | 'ph' | 'temperature' | 'custom';
+   target?: number; warn?: number; tol?: number; override?: boolean;
+-  alerts?: boolean; ownTask?: boolean; notes?: string; temp?: number;
++  alerts?: boolean; ownTask?: boolean; notes?: string; temp?: number; stockItemId?: string;
+ };
+ export type StageType = 'brewing' | 'fermenting' | 'post_fermentation';
+ export type Stage = { id: string; name: string; type: StageType; durationMin: number; repeatPerTurn: boolean; ownTask?: boolean; actions: Action[] };
+ export type Details = { beer: string; batchSizeHl: number; wastageHl: number; efficiency: number };
+ 
+ export const STAGE_TYPE_LABEL: Record<StageType, string> = { brewing: 'Brassage', fermenting: 'Fermentation', post_fermentation: 'Post-fermentation' };
+-export const STAGE_TYPES: { name: string; type: StageType; durationMin: number; repeatPerTurn: boolean }[] = [
++export type StageTypeDef = { name: string; type: StageType; durationMin: number; repeatPerTurn: boolean };
++export const DEFAULT_STAGE_TYPES: StageTypeDef[] = [
+   { name: 'Empâtage', type: 'brewing', durationMin: 60, repeatPerTurn: true },
+   { name: 'Ébullition', type: 'brewing', durationMin: 60, repeatPerTurn: true },
+   { name: 'Collecte', type: 'brewing', durationMin: 30, repeatPerTurn: false },
+@@ -26,6 +27,7 @@ export const STAGE_TYPES: { name: string; type: StageType; durationMin: number;
+   { name: 'Clarification', type: 'post_fermentation', durationMin: 2 * 1440, repeatPerTurn: false },
+   { name: 'Conditionnement', type: 'post_fermentation', durationMin: 240, repeatPerTurn: false },
+ ];
++export let STAGE_TYPES: StageTypeDef[] = DEFAULT_STAGE_TYPES;
+ 
+ export const KIND_ORDER: Kind[] = ['ingredient', 'reading', 'water', 'check', 'temp', 'calculation', 'custom', 'note'];
+ export const KIND_LABEL: Record<Kind, string> = {
+@@ -37,7 +39,7 @@ export const KIND_SHORT: Record<Kind, string> = {
+ };
+ 
+ export type InputVariable = { id: string; name: string; measure: string; unit: string; rtype: 'density' | 'ph' | 'temperature' | 'custom'; warn?: number; tol?: number };
+-export const INPUT_VARIABLES: InputVariable[] = [
++export const DEFAULT_INPUT_VARIABLES: InputVariable[] = [
+   { id: 'mash_ph', name: "pH d'empâtage", measure: 'pH', unit: 'pH', rtype: 'ph', warn: 0.15, tol: 0.3 },
+   { id: 'mash_temp', name: "Température d'empâtage", measure: 'Température', unit: '°C', rtype: 'temperature', warn: 1, tol: 2 },
+   { id: 'preboil_vol', name: 'Volume pré-ébullition', measure: 'Volume', unit: 'L', rtype: 'custom' },
+@@ -48,21 +50,100 @@ export const INPUT_VARIABLES: InputVariable[] = [
+   { id: 'ferm_temp', name: 'Température de fermentation', measure: 'Température', unit: '°C', rtype: 'temperature', warn: 1, tol: 2 },
+   { id: 'ph', name: 'pH', measure: 'pH', unit: 'pH', rtype: 'ph', warn: 0.1, tol: 0.3 },
+ ];
++export let INPUT_VARIABLES: InputVariable[] = DEFAULT_INPUT_VARIABLES;
+ 
+-export type CalcVariable = { id: string; name: string; unit: string; inputs: string[]; fn: (v: number[]) => number };
+-export const CALCS: CalcVariable[] = [
+-  { id: 'evap', name: 'Évaporation %', unit: '%', inputs: ['preboil_vol', 'postboil_vol'], fn: (v) => ((v[0] - v[1]) / v[0]) * 100 },
+-  { id: 'abv', name: 'ABV %', unit: '%', inputs: ['og', 'fg'], fn: (v) => (v[0] - v[1]) * 131.25 },
+-  { id: 'atten', name: 'Atténuation apparente %', unit: '%', inputs: ['og', 'fg'], fn: (v) => ((v[0] - v[1]) / (v[0] - 1)) * 100 },
++export type CalcVariable = { id: string; name: string; unit: string; formula: string; inputs: string[] };
++
++/** Variables référencées par une formule (identifiants minuscules/chiffres/underscore). */
++export const formulaVars = (formula: string): string[] => Array.from(new Set(formula.match(/[a-z_][a-z0-9_]*/gi) ?? []));
++
++/** Évaluateur arithmétique sans eval : + - * / ^ ( ), nombres, variables. Lève une Error si la formule est invalide. */
++export function evalFormula(formula: string, vars: Record<string, number>): number {
++  const tokens = formula.match(/\d+(?:\.\d+)?|[a-z_][a-z0-9_]*|[-+*/^()]|\S/gi) ?? [];
++  let pos = 0;
++  const peek = () => tokens[pos];
++  const next = () => tokens[pos++];
++  function primary(): number {
++    const t = next();
++    if (t === undefined) throw new Error('Formule incomplète');
++    if (t === '(') { const v = expr(); if (next() !== ')') throw new Error('Parenthèse manquante'); return v; }
++    if (t === '-') return -power();
++    if (t === '+') return power();
++    if (/^\d/.test(t)) return Number(t);
++    if (/^[a-z_]/i.test(t)) { if (!(t in vars)) throw new Error(`Variable inconnue : ${t}`); return vars[t]; }
++    throw new Error(`Symbole inattendu : ${t}`);
++  }
++  function power(): number { const b = primary(); if (peek() === '^') { next(); return Math.pow(b, power()); } return b; }
++  function term(): number { let v = power(); while (peek() === '*' || peek() === '/') { const o = next(); const r = power(); v = o === '*' ? v * r : v / r; } return v; }
++  function expr(): number { let v = term(); while (peek() === '+' || peek() === '-') { const o = next(); const r = term(); v = o === '+' ? v + r : v - r; } return v; }
++  const out = expr();
++  if (pos < tokens.length) throw new Error(`Symbole inattendu : ${tokens[pos]}`);
++  return out;
++}
++
++/** Valide une formule : variables connues et évaluation possible avec des valeurs de test. */
++export function validateFormula(formula: string, knownIds: string[]): string | null {
++  if (!formula.trim()) return 'Formule requise';
++  const used = formulaVars(formula);
++  const unknown = used.filter((v) => !knownIds.includes(v));
++  if (unknown.length) return `Variable(s) inconnue(s) : ${unknown.join(', ')}`;
++  try { evalFormula(formula, Object.fromEntries(used.map((v) => [v, 2]))); } catch (e: any) { return e.message; }
++  return null;
++}
++
++const mkCalc = (id: string, name: string, unit: string, formula: string): CalcVariable => ({ id, name, unit, formula, inputs: formulaVars(formula) });
++export const DEFAULT_CALCS: CalcVariable[] = [
++  mkCalc('evap', 'Évaporation %', '%', '(preboil_vol - postboil_vol) / preboil_vol * 100'),
++  mkCalc('abv', 'ABV %', '%', '(og - fg) * 131.25'),
++  mkCalc('atten', 'Atténuation apparente %', '%', '(og - fg) / (og - 1) * 100'),
+ ];
++export let CALCS: CalcVariable[] = DEFAULT_CALCS;
+ 
+ export function computeCalc(calcId: string | undefined, get: (varId: string) => number | undefined): number | undefined {
+   const c = CALCS.find((x) => x.id === calcId);
+   if (!c) return undefined;
+-  const vals = c.inputs.map(get);
+-  if (vals.some((v) => v === undefined)) return undefined;
+-  const r = c.fn(vals as number[]);
+-  return Number.isFinite(r) ? Math.round(r * 100) / 100 : undefined;
++  const vars: Record<string, number> = {};
++  for (const id of c.inputs) { const v = get(id); if (v === undefined) return undefined; vars[id] = v; }
++  try { const r = evalFormula(c.formula, vars); return Number.isFinite(r) ? Math.round(r * 100) / 100 : undefined; } catch { return undefined; }
++}
++
++// ---------- Réglages de recettes (persistés par tenant côté API) ----------
++export const SETTINGS_API = 'http://localhost:3001/api/v1';
++type SettingKind = 'input_variables' | 'calculated_variables' | 'stage_types';
++let settingsLoaded: Promise<void> | null = null;
++
++function applySetting(kind: SettingKind, data: any[] | null) {
++  if (!Array.isArray(data)) return;
++  if (kind === 'input_variables') INPUT_VARIABLES = data as InputVariable[];
++  if (kind === 'calculated_variables') CALCS = data.map((c: any) => mkCalc(c.id, c.name, c.unit, c.formula));
++  if (kind === 'stage_types') STAGE_TYPES = data as StageTypeDef[];
++}
++
++const authHeaders = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
++
++export function loadRecipeSettings(force = false): Promise<void> {
++  if (!settingsLoaded || force) {
++    settingsLoaded = Promise.all((['input_variables', 'calculated_variables', 'stage_types'] as SettingKind[]).map(async (k) => {
++      const r = await fetch(`${SETTINGS_API}/production/settings/${k}`, { headers: authHeaders() });
++      if (r.ok) applySetting(k, (await r.json()).data);
++    })).then(() => undefined).catch(() => { settingsLoaded = null; });
++  }
++  return settingsLoaded;
++}
++
++export async function saveRecipeSetting(kind: SettingKind, data: any[]): Promise<string | null> {
++  const r = await fetch(`${SETTINGS_API}/production/settings/${kind}`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ data }) });
++  if (!r.ok) return `Erreur ${r.status}`;
++  applySetting(kind, data);
++  return null;
++}
++
++import { useEffect as useEffectRS, useState as useStateRS } from 'react';
++/** Charge les réglages du tenant et force un re-rendu une fois appliqués. */
++export function useRecipeSettings() {
++  const [, setTick] = useStateRS(0);
++  useEffectRS(() => { loadRecipeSettings().then(() => setTick((t) => t + 1)); }, []);
++  return { inputVars: INPUT_VARIABLES, calcs: CALCS, stageTypes: STAGE_TYPES, refresh: () => setTick((t) => t + 1) };
+ }
+ 
+ export const uid = () => Math.random().toString(36).slice(2, 10);
+@@ -110,3 +191,15 @@ export function ingredientsOf(stages: Stage[]) {
+     materialId: a.id, materialName: a.label, quantity: a.quantity ?? 0, unit: a.unit ?? '', stage: s.name, timing: a.minute ?? 0,
+   })));
+ }
++
++// ---------- Unités & stock ----------
++const DIM: Record<string, [string, number]> = { kg: ['mass', 1], g: ['mass', 0.001], L: ['vol', 1], mL: ['vol', 0.001], hL: ['vol', 100], unit: ['unit', 1] };
++/** Convertit une quantité entre unités compatibles ; null si dimensions différentes. */
++export function convertQty(q: number, from: string, to: string): number | null {
++  const a = DIM[from], b = DIM[to];
++  if (!a || !b || a[0] !== b[0]) return null;
++  return (q * a[1]) / b[1];
++}
++export const STOCK_UNITS = ['kg', 'g', 'L', 'mL', 'hL', 'unit'];
++export const subTypeToCategory = (sub?: string | null): Category => (sub === 'malt' ? 'Grains' : sub === 'hop' ? 'Houblons' : sub === 'yeast' ? 'Levures' : 'Autres');
++export type StockItemLite = { id: string; name: string; type: string; subType: string | null; unit: string; costPerUnit: number; onHand: number; obsolete: boolean; reorderLevel: number | null; batchTracked: boolean; sku: string | null; supplierId: string | null; notes: string | null };
+diff --git a/apps/web/lib/stock.ts b/apps/web/lib/stock.ts
+new file mode 100644
+index 0000000..232708f
+--- /dev/null
++++ b/apps/web/lib/stock.ts
+@@ -0,0 +1,23 @@
++const API = 'http://localhost:3001/api/v1';
++
++/** Appel API authentifié. Retourne { ok, data, error } sans jamais lever pour une erreur HTTP. */
++export async function api<T = any>(path: string, init?: { method?: string; body?: unknown }): Promise<{ ok: boolean; data: T | null; error: string }> {
++  const token = sessionStorage.getItem('token');
++  if (!token) { window.location.href = '/login'; return { ok: false, data: null, error: 'Non connecté' }; }
++  try {
++    const res = await fetch(`${API}${path}`, {
++      method: init?.method ?? 'GET',
++      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
++      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
++    });
++    if (res.status === 401) { window.location.href = '/login'; return { ok: false, data: null, error: 'Session expirée' }; }
++    const json = await res.json().catch(() => null);
++    if (!res.ok) return { ok: false, data: null, error: (Array.isArray(json?.message) ? json.message.join(', ') : json?.message) ?? `Erreur ${res.status}` };
++    return { ok: true, data: json as T, error: '' };
++  } catch { return { ok: false, data: null, error: 'API injoignable' }; }
++}
++
++export const TYPE_LABEL: Record<string, string> = { ingredient: 'Ingrédient', packaging: 'Emballage', cleaning: 'Nettoyage', other: 'Autre' };
++export const SUBTYPE_LABEL: Record<string, string> = { malt: 'Malt', hop: 'Houblon', yeast: 'Levure', adjunct: 'Adjuvant', other: 'Autre' };
++export const fmtQty = (n: number) => String(Math.round(n * 1000) / 1000).replace('.', ',');
++export const fmtMoney = (n: number) => `${(Math.round(n * 100) / 100).toFixed(2).replace('.', ',')} €`;
