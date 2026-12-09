@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import { skeleton } from '@tailwindcss/typography';
 
 export default {
   darkMode: 'class',
@@ -19,4 +20,5 @@ export default {
       },
     },
   },
+  plugins: [skeleton],
 } satisfies Config;
