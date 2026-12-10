@@ -2,6 +2,7 @@
 import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import ProductionHeader from '@/components/production/ProductionHeader';
 import VesselsTable from '@/components/production/VesselsTable';
 import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
 
@@ -178,8 +179,7 @@ function Production() {
 
   return (
     <main className="p-8 text-denim">
-      <h1 className="text-2xl font-bold text-denim mb-4">Production</h1>
-<p className="text-sm text-gray-400 mb-6">Suivez l'état de vos brassins, cuves et relevés en temps réel.</p>
+      <ProductionHeader />
       {error && <p className="text-red-600 mb-4">{error}</p>}
 
       <div role="tablist" className="flex gap-6 border-b mb-6 text-sm overflow-x-auto">
@@ -274,7 +274,7 @@ function Production() {
       {tab === TABS[1] && (
         <>
         <VesselsTable vessels={vessels} batches={batches} />
-        <details className="bg-white rounded-xl shadow p-6 mt-4">
+        <details id="all-batches" className="bg-white rounded-xl shadow p-6 mt-4">
           <summary className="cursor-pointer font-semibold mb-3">Voir tous les brassins</summary>
           <div className="flex gap-2 mb-4 text-sm">
             {['all', 'planned', 'brewing', 'fermenting', 'packaging', 'packaged'].map((s) => (
