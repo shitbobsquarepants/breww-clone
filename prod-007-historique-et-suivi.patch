@@ -1,0 +1,315 @@
+diff --git a/apps/api/src/production/batch-event.entity.ts b/apps/api/src/production/batch-event.entity.ts
+new file mode 100644
+index 0000000..a1bddc1
+--- /dev/null
++++ b/apps/api/src/production/batch-event.entity.ts
+@@ -0,0 +1,13 @@
++import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
++
++@Entity('batch_events')
++@Index(['tenantId', 'batchId'])
++export class BatchEvent {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) declare tenantId: string;
++  @Column({ type: 'uuid' }) declare batchId: string;
++  @Column({ type: 'varchar', length: 60 }) declare type: string;
++  @Column({ type: 'varchar', nullable: true }) declare actorId: string | null;
++  @Column({ type: 'varchar' }) declare summary: string;
++  @CreateDateColumn({ type: 'timestamptz' }) declare occurredAt: Date;
++}
+diff --git a/apps/api/src/production/production.controller.ts b/apps/api/src/production/production.controller.ts
+index 393aab8..97ece8e 100644
+--- a/apps/api/src/production/production.controller.ts
++++ b/apps/api/src/production/production.controller.ts
+@@ -108,10 +108,15 @@ export class ProductionController {
+     return this.productionService.getBatch(id, tenantId);
+   }
+ 
++  @Get('batches/:id/events')
++  async getBatchEvents(@Param('id') id: string, @Tenant() tenantId: string) {
++    return this.productionService.getBatchEvents(id, tenantId);
++  }
++
+   @Post('batches/:id/start')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+-  async startBatch(@Param('id') id: string, @Tenant() tenantId: string) {
+-    return this.productionService.startBatch(id, tenantId);
++  async startBatch(@CurrentUser() user: any, @Param('id') id: string, @Tenant() tenantId: string) {
++    return this.productionService.startBatch(id, tenantId, user.userId);
+   }
+ 
+   @Post('batches/:id/brew-sheet')
+@@ -127,43 +132,43 @@ export class ProductionController {
+ 
+   @Post('batches/:id/ferment')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+-  async fermentBatch(
++  async fermentBatch(@CurrentUser() user: any, 
+     @Param('id') id: string,
+     @Tenant() tenantId: string,
+     @Body('vesselId') vesselId?: string,
+   ) {
+-    return this.productionService.fermentBatch(id, tenantId, vesselId);
++    return this.productionService.fermentBatch(id, tenantId, vesselId, user.userId);
+   }
+ 
+   @Post('batches/:id/readings')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+-  async addReading(
++  async addReading(@CurrentUser() user: any, 
+     @Param('id') id: string,
+     @Tenant() tenantId: string,
+     @Body() reading: CreateReadingDto,
+   ) {
+-    return this.productionService.addReading(id, tenantId, reading);
++    return this.productionService.addReading(id, tenantId, reading, user.userId);
+   }
+ 
+   @Post('batches/:id/transfer')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+-  async transferBatch(
++  async transferBatch(@CurrentUser() user: any, 
+     @Param('id') id: string,
+     @Tenant() tenantId: string,
+     @Body('vesselId') vesselId: string,
+   ) {
+-    return this.productionService.transferBatch(id, tenantId, { vesselId });
++    return this.productionService.transferBatch(id, tenantId, { vesselId }, user.userId);
+   }
+ 
+   @Post('batches/:id/package')
+   @Roles(TenantRole.BREWER, TenantRole.OWNER)
+-  async packageBatch(
++  async packageBatch(@CurrentUser() user: any, 
+     @Param('id') id: string,
+     @Tenant() tenantId: string,
+     @Body() data: { actualVolume?: number },
+   ) {
+-    return this.productionService.packageBatch(id, tenantId, data);
++    return this.productionService.packageBatch(id, tenantId, data, user.userId);
+   }
+ 
+   @Get('alertes')
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 5621f53..6d8268a 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -10,6 +10,7 @@ import { InventoryService, convertQty } from '../inventory/inventory.service';
+ import { StockItem } from '../inventory/inventory.entity';
+ import { RecipeSetting } from './recipe-setting.entity';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
++import { BatchEvent } from './batch-event.entity';
+ import { convertUoM } from '@breww/shared';
+ 
+ @Injectable()
+@@ -24,6 +25,15 @@ export class ProductionService {
+     private inventory: InventoryService,
+   ) {}
+ 
++  private logEvent(em: EntityManager, batch: Batch, type: string, summary: string, actorId?: string) {
++    return em.insert(BatchEvent, { tenantId: batch.tenantId, batchId: batch.id, type, summary, actorId: actorId ?? null });
++  }
++
++  async getBatchEvents(id: string, tenantId: string) {
++    await this.getBatch(id, tenantId);
++    return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
++  }
++
+   // --- Recipes ---
+ 
+   async createRecipe(tenantId: string, data: any) {
+@@ -180,15 +190,16 @@ export class ProductionService {
+     return batch;
+   }
+ 
+-  async startBatch(id: string, tenantId: string) {
+-    // Mise à jour conditionnelle : une seule requête simultanée peut réussir
+-    const res = await this.batchRepo.update(
+-      { id, tenantId, status: 'planned' },
+-      { status: 'brewing', startedAt: new Date() },
+-    );
+-    const batch = await this.getBatch(id, tenantId);
+-    if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
+-    return batch;
++  async startBatch(id: string, tenantId: string, actorId?: string) {
++    return this.dataSource.transaction(async (em) => {
++      // Mise à jour conditionnelle : une seule requête simultanée peut réussir
++      const res = await em.update(Batch, { id, tenantId, status: 'planned' }, { status: 'brewing', startedAt: new Date() });
++      const batch = await em.findOne(Batch, { where: { id, tenantId } });
++      if (!batch) throw new NotFoundException('Batch not found');
++      if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
++      await this.logEvent(em, batch, 'BATCH_STARTED', 'Brassage démarré', actorId);
++      return batch;
++    });
+   }
+ 
+   async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
+@@ -252,7 +263,7 @@ export class ProductionService {
+     batch.brewSheet = { ...sheet, consumed };
+   }
+ 
+-  async fermentBatch(id: string, tenantId: string, vesselId?: string) {
++  async fermentBatch(id: string, tenantId: string, vesselId?: string, actorId?: string) {
+     return this.dataSource.transaction(async (manager) => {
+       const batch = await manager.getRepository(Batch).findOne({ where: { id, tenantId } });
+       if (!batch) throw new NotFoundException('Batch not found');
+@@ -273,11 +284,12 @@ export class ProductionService {
+         batch.vesselId = vesselId;
+       }
+       batch.status = 'fermenting';
++      await this.logEvent(manager, batch, 'BATCH_TRANSFERRED', 'Passage en fermentation', actorId);
+       return manager.getRepository(Batch).save(batch);
+     });
+   }
+ 
+-  async addReading(id: string, tenantId: string, reading: any) {
++  async addReading(id: string, tenantId: string, reading: any, actorId?: string) {
+     if (reading.type === 'ph' && (reading.value < 0 || reading.value > 14)) {
+       throw new BadRequestException('pH hors plage (0 à 14)');
+     }
+@@ -289,7 +301,10 @@ export class ProductionService {
+     if (defs.some((d) => d.type === reading.type && !d.active)) {
+       throw new BadRequestException('Ce type de relevé est désactivé');
+     }
+-    const batch = await this.getBatch(id, tenantId);
++    return this.dataSource.transaction(async (em) => {
++    // Verrou : deux relevés simultanés ne s'écrasent pas
++    const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
++    if (!batch) throw new NotFoundException('Batch not found');
+     // spread the DTO fields; extra unknown keys are tolerated by jsonb column
+     const readingEntry = {
+       type: reading.type,
+@@ -304,10 +319,12 @@ export class ProductionService {
+       ...(reading.diacetyle && { diacetyle: reading.diacetyle }),
+     };
+     batch.readings = [...(batch.readings || []), readingEntry];
+-    return this.batchRepo.save(batch);
++    await this.logEvent(em, batch, 'READING_RECORDED', `Relevé ${reading.type}`, actorId);
++    return em.save(batch);
++    });
+   }
+ 
+-  async transferBatch(id: string, tenantId: string, data: { vesselId: string }) {
++  async transferBatch(id: string, tenantId: string, data: { vesselId: string }, actorId?: string) {
+     return this.dataSource.transaction(async (em) => {
+       const batch = await em.findOne(Batch, { where: { id, tenantId } });
+       if (!batch) throw new NotFoundException('Batch not found');
+@@ -358,21 +375,24 @@ export class ProductionService {
+         at: new Date().toISOString(),
+       });
+       batch.brewSheet = { ...sheet, events };
++      await this.logEvent(em, batch, 'BATCH_TRANSFERRED', `Transfert vers ${targetVessel.name}`, actorId);
+ 
+       return em.getRepository(Batch).save(batch);
+     });
+   }
+ 
+-  async packageBatch(id: string, tenantId: string, data: { actualVolume?: number }) {
+-    const batch = await this.getBatch(id, tenantId);
++  async packageBatch(id: string, tenantId: string, data: { actualVolume?: number }, actorId?: string) {
++    return this.dataSource.transaction(async (em) => {
++    const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
++    if (!batch) throw new NotFoundException('Batch not found');
+     if (batch.status !== 'fermenting' && batch.status !== 'brewing') {
+       throw new ConflictException('Batch must be fermenting or brewing before packaging');
+     }
+ 
+     // Passe la cuve en 'cleaning' puis 'available'
+     if (batch.vesselId) {
+-      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'cleaning' });
+-      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'available' });
++      await em.update(Vessel, { id: batch.vesselId, tenantId }, { status: 'cleaning' });
++      await em.update(Vessel, { id: batch.vesselId, tenantId }, { status: 'available' });
+     }
+ 
+     batch.status = 'packaged';
+@@ -382,7 +402,9 @@ export class ProductionService {
+       batch.actualVolumeUnit = batch.plannedVolumeUnit;
+     }
+ 
+-    return this.batchRepo.save(batch);
++    await this.logEvent(em, batch, 'PACKAGING_COMPLETED', 'Brassin conditionné', actorId);
++    return em.save(batch);
++    });
+   }
+ 
+   async getAlertes(tenantId: string) {
+diff --git a/apps/web/app/(app)/brew-sheet/[id]/page.tsx b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+index 8ff6511..3b74eab 100644
+--- a/apps/web/app/(app)/brew-sheet/[id]/page.tsx
++++ b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ import { useEffect, useState } from 'react';
++import BatchHistory from '@/components/production/BatchHistory';
+ import { useParams } from 'next/navigation';
+ import { Action, Stage, computeCalc, deviation, stagesOf, useRecipeSettings, userId } from '@/lib/recipe';
+ 
+@@ -176,6 +177,7 @@ export default function BrewSheet() {
+           })}
+         </section>
+       )}
++      <BatchHistory batchId={id} refresh={batch} />
+     </main>
+   );
+ }
+diff --git a/apps/web/components/production/BatchHistory.tsx b/apps/web/components/production/BatchHistory.tsx
+new file mode 100644
+index 0000000..8f77894
+--- /dev/null
++++ b/apps/web/components/production/BatchHistory.tsx
+@@ -0,0 +1,27 @@
++'use client';
++import { useEffect, useState } from 'react';
++import { API } from '@/lib/api';
++
++type Event = { id: string; summary: string; occurredAt: string };
++
++export default function BatchHistory({ batchId, refresh }: { batchId: string; refresh: unknown }) {
++  const [events, setEvents] = useState<Event[] | null>(null);
++  const [error, setError] = useState(false);
++
++  useEffect(() => {
++    fetch(`${API}/production/batches/${batchId}/events`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` } })
++      .then((r) => (r.ok ? r.json() : Promise.reject()))
++      .then((d) => { setEvents(d); setError(false); })
++      .catch(() => setError(true));
++  }, [batchId, refresh]);
++
++  return (
++    <section className="bg-white rounded-xl shadow p-5 mt-6 text-sm">
++      <h2 className="font-semibold mb-2">Historique</h2>
++      {error ? <p className="text-red-600">Historique indisponible.</p>
++        : !events ? <p>Chargement…</p>
++        : events.length === 0 ? <p className="text-gray-500">Aucun événement.</p>
++        : <ul>{events.map((e) => <li key={e.id}>{new Date(e.occurredAt).toLocaleString('fr-FR')} : {e.summary}</li>)}</ul>}
++    </section>
++  );
++}
+diff --git a/docs/SUIVI_PDF.md b/docs/SUIVI_PDF.md
+new file mode 100644
+index 0000000..0f837b4
+--- /dev/null
++++ b/docs/SUIVI_PDF.md
+@@ -0,0 +1,20 @@
++# Suivi du document « État actuel du dépôt »
++
++Une case n'est cochée que si le ticket est complet.
++
++- [ ] PROD-001 Shell et onglets : onglets dans l'URL faits ; header et site courant à faire
++- [ ] PROD-002 Hooks, types, client API
++- [ ] PROD-003 Visualisation et détail des cuves (version initiale seulement)
++- [ ] PROD-004 Liste, stepper, démarrage : démarrage atomique fait
++- [ ] PROD-005 Définitions et modale : actif/obligatoire et modale faits ; unités, seuils, par site à faire
++- [ ] PROD-006 Transferts et approbations
++- [ ] PROD-007 Conditionnements et agrégats
++- [ ] CLEAN-001 à 004 Nettoyage (processus, stock, mesures, échéances, historique)
++- [ ] ALERT-001 Alertes et lookback
++- [ ] BATCH-001 Événements et timeline : démarrage, fermentation, relevé, transfert, conditionnement faits
++- [ ] BATCH-002 à 005 Actions, assistants, extraction, analyse, notes, fichiers
++- [ ] PLAN-001, 002 Gantt et comparaisons
++- [ ] SETTINGS-001 Écran de réglages des relevés
++- [ ] QA-001 Tests E2E, permissions, isolation, responsive
++
++Transverse à faire : format d'erreur commun, idempotence, DTO stricts, migrations.

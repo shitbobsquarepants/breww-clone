@@ -10,6 +10,7 @@ import { InventoryService, convertQty } from '../inventory/inventory.service';
 import { StockItem } from '../inventory/inventory.entity';
 import { RecipeSetting } from './recipe-setting.entity';
 import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+import { BatchEvent } from './batch-event.entity';
 import { convertUoM } from '@breww/shared';
 
 @Injectable()
@@ -23,6 +24,15 @@ export class ProductionService {
     private dataSource: DataSource,
     private inventory: InventoryService,
   ) {}
+
+  private logEvent(em: EntityManager, batch: Batch, type: string, summary: string, actorId?: string) {
+    return em.insert(BatchEvent, { tenantId: batch.tenantId, batchId: batch.id, type, summary, actorId: actorId ?? null });
+  }
+
+  async getBatchEvents(id: string, tenantId: string) {
+    await this.getBatch(id, tenantId);
+    return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
+  }
 
   // --- Recipes ---
 
@@ -180,15 +190,16 @@ export class ProductionService {
     return batch;
   }
 
-  async startBatch(id: string, tenantId: string) {
-    // Mise à jour conditionnelle : une seule requête simultanée peut réussir
-    const res = await this.batchRepo.update(
-      { id, tenantId, status: 'planned' },
-      { status: 'brewing', startedAt: new Date() },
-    );
-    const batch = await this.getBatch(id, tenantId);
-    if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
-    return batch;
+  async startBatch(id: string, tenantId: string, actorId?: string) {
+    return this.dataSource.transaction(async (em) => {
+      // Mise à jour conditionnelle : une seule requête simultanée peut réussir
+      const res = await em.update(Batch, { id, tenantId, status: 'planned' }, { status: 'brewing', startedAt: new Date() });
+      const batch = await em.findOne(Batch, { where: { id, tenantId } });
+      if (!batch) throw new NotFoundException('Batch not found');
+      if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
+      await this.logEvent(em, batch, 'BATCH_STARTED', 'Brassage démarré', actorId);
+      return batch;
+    });
   }
 
   async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
@@ -252,7 +263,7 @@ export class ProductionService {
     batch.brewSheet = { ...sheet, consumed };
   }
 
-  async fermentBatch(id: string, tenantId: string, vesselId?: string) {
+  async fermentBatch(id: string, tenantId: string, vesselId?: string, actorId?: string) {
     return this.dataSource.transaction(async (manager) => {
       const batch = await manager.getRepository(Batch).findOne({ where: { id, tenantId } });
       if (!batch) throw new NotFoundException('Batch not found');
@@ -273,11 +284,12 @@ export class ProductionService {
         batch.vesselId = vesselId;
       }
       batch.status = 'fermenting';
+      await this.logEvent(manager, batch, 'BATCH_TRANSFERRED', 'Passage en fermentation', actorId);
       return manager.getRepository(Batch).save(batch);
     });
   }
 
-  async addReading(id: string, tenantId: string, reading: any) {
+  async addReading(id: string, tenantId: string, reading: any, actorId?: string) {
     if (reading.type === 'ph' && (reading.value < 0 || reading.value > 14)) {
       throw new BadRequestException('pH hors plage (0 à 14)');
     }
@@ -289,7 +301,10 @@ export class ProductionService {
     if (defs.some((d) => d.type === reading.type && !d.active)) {
       throw new BadRequestException('Ce type de relevé est désactivé');
     }
-    const batch = await this.getBatch(id, tenantId);
+    return this.dataSource.transaction(async (em) => {
+    // Verrou : deux relevés simultanés ne s'écrasent pas
+    const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
+    if (!batch) throw new NotFoundException('Batch not found');
     // spread the DTO fields; extra unknown keys are tolerated by jsonb column
     const readingEntry = {
       type: reading.type,
@@ -304,10 +319,12 @@ export class ProductionService {
       ...(reading.diacetyle && { diacetyle: reading.diacetyle }),
     };
     batch.readings = [...(batch.readings || []), readingEntry];
-    return this.batchRepo.save(batch);
+    await this.logEvent(em, batch, 'READING_RECORDED', `Relevé ${reading.type}`, actorId);
+    return em.save(batch);
+    });
   }
 
-  async transferBatch(id: string, tenantId: string, data: { vesselId: string }) {
+  async transferBatch(id: string, tenantId: string, data: { vesselId: string }, actorId?: string) {
     return this.dataSource.transaction(async (em) => {
       const batch = await em.findOne(Batch, { where: { id, tenantId } });
       if (!batch) throw new NotFoundException('Batch not found');
@@ -358,21 +375,24 @@ export class ProductionService {
         at: new Date().toISOString(),
       });
       batch.brewSheet = { ...sheet, events };
+      await this.logEvent(em, batch, 'BATCH_TRANSFERRED', `Transfert vers ${targetVessel.name}`, actorId);
 
       return em.getRepository(Batch).save(batch);
     });
   }
 
-  async packageBatch(id: string, tenantId: string, data: { actualVolume?: number }) {
-    const batch = await this.getBatch(id, tenantId);
+  async packageBatch(id: string, tenantId: string, data: { actualVolume?: number }, actorId?: string) {
+    return this.dataSource.transaction(async (em) => {
+    const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
+    if (!batch) throw new NotFoundException('Batch not found');
     if (batch.status !== 'fermenting' && batch.status !== 'brewing') {
       throw new ConflictException('Batch must be fermenting or brewing before packaging');
     }
 
     // Passe la cuve en 'cleaning' puis 'available'
     if (batch.vesselId) {
-      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'cleaning' });
-      await this.vesselRepo.update({ id: batch.vesselId, tenantId }, { status: 'available' });
+      await em.update(Vessel, { id: batch.vesselId, tenantId }, { status: 'cleaning' });
+      await em.update(Vessel, { id: batch.vesselId, tenantId }, { status: 'available' });
     }
 
     batch.status = 'packaged';
@@ -382,7 +402,9 @@ export class ProductionService {
       batch.actualVolumeUnit = batch.plannedVolumeUnit;
     }
 
-    return this.batchRepo.save(batch);
+    await this.logEvent(em, batch, 'PACKAGING_COMPLETED', 'Brassin conditionné', actorId);
+    return em.save(batch);
+    });
   }
 
   async getAlertes(tenantId: string) {

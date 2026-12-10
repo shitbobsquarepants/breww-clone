@@ -108,10 +108,15 @@ export class ProductionController {
     return this.productionService.getBatch(id, tenantId);
   }
 
+  @Get('batches/:id/events')
+  async getBatchEvents(@Param('id') id: string, @Tenant() tenantId: string) {
+    return this.productionService.getBatchEvents(id, tenantId);
+  }
+
   @Post('batches/:id/start')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async startBatch(@Param('id') id: string, @Tenant() tenantId: string) {
-    return this.productionService.startBatch(id, tenantId);
+  async startBatch(@CurrentUser() user: any, @Param('id') id: string, @Tenant() tenantId: string) {
+    return this.productionService.startBatch(id, tenantId, user.userId);
   }
 
   @Post('batches/:id/brew-sheet')
@@ -127,43 +132,43 @@ export class ProductionController {
 
   @Post('batches/:id/ferment')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async fermentBatch(
+  async fermentBatch(@CurrentUser() user: any, 
     @Param('id') id: string,
     @Tenant() tenantId: string,
     @Body('vesselId') vesselId?: string,
   ) {
-    return this.productionService.fermentBatch(id, tenantId, vesselId);
+    return this.productionService.fermentBatch(id, tenantId, vesselId, user.userId);
   }
 
   @Post('batches/:id/readings')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
   @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
-  async addReading(
+  async addReading(@CurrentUser() user: any, 
     @Param('id') id: string,
     @Tenant() tenantId: string,
     @Body() reading: CreateReadingDto,
   ) {
-    return this.productionService.addReading(id, tenantId, reading);
+    return this.productionService.addReading(id, tenantId, reading, user.userId);
   }
 
   @Post('batches/:id/transfer')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async transferBatch(
+  async transferBatch(@CurrentUser() user: any, 
     @Param('id') id: string,
     @Tenant() tenantId: string,
     @Body('vesselId') vesselId: string,
   ) {
-    return this.productionService.transferBatch(id, tenantId, { vesselId });
+    return this.productionService.transferBatch(id, tenantId, { vesselId }, user.userId);
   }
 
   @Post('batches/:id/package')
   @Roles(TenantRole.BREWER, TenantRole.OWNER)
-  async packageBatch(
+  async packageBatch(@CurrentUser() user: any, 
     @Param('id') id: string,
     @Tenant() tenantId: string,
     @Body() data: { actualVolume?: number },
   ) {
-    return this.productionService.packageBatch(id, tenantId, data);
+    return this.productionService.packageBatch(id, tenantId, data, user.userId);
   }
 
   @Get('alertes')
