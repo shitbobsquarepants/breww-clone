@@ -17,4 +17,6 @@ Une case n'est cochée que si le ticket est complet.
 - [ ] SETTINGS-001 Écran de réglages des relevés
 - [ ] QA-001 Tests E2E, permissions, isolation, responsive
 
+Écran B (Cuves & brassins) : tableaux, recherche, filtre, tri et boutons faits ; systèmes pilotes, filtres par groupe/site et pagination à faire.
+
 Transverse à faire : format d'erreur commun, idempotence, DTO stricts, migrations.

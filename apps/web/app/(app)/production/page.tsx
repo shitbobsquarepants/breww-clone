@@ -2,6 +2,7 @@
 import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import VesselsTable from '@/components/production/VesselsTable';
 import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
 
 import { API } from '@/lib/api';
@@ -271,7 +272,10 @@ function Production() {
       )}
 
       {tab === TABS[1] && (
-        <section className="bg-white rounded-xl shadow p-6">
+        <>
+        <VesselsTable vessels={vessels} batches={batches} />
+        <details className="bg-white rounded-xl shadow p-6 mt-4">
+          <summary className="cursor-pointer font-semibold mb-3">Voir tous les brassins</summary>
           <div className="flex gap-2 mb-4 text-sm">
             {['all', 'planned', 'brewing', 'fermenting', 'packaging', 'packaged'].map((s) => (
               <button key={s} onClick={() => setFilter(s)} className={`rounded-full px-3 py-1 border ${filter === s ? 'bg-denim text-white' : ''}`}>
@@ -293,7 +297,8 @@ function Production() {
               {shown.length === 0 && <tr><td colSpan={4} className="py-4 text-gray-400">Aucun brassin.</td></tr>}
             </tbody>
           </table>
-        </section>
+        </details>
+        </>
       )}
 
       {tab === TABS[2] && <ReadingsTab batches={batches} onSaved={load} />}
