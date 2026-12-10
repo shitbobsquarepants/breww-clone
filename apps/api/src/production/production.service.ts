@@ -181,13 +181,14 @@ export class ProductionService {
   }
 
   async startBatch(id: string, tenantId: string) {
+    // Mise à jour conditionnelle : une seule requête simultanée peut réussir
+    const res = await this.batchRepo.update(
+      { id, tenantId, status: 'planned' },
+      { status: 'brewing', startedAt: new Date() },
+    );
     const batch = await this.getBatch(id, tenantId);
-    if (batch.status !== 'planned') {
-      throw new ConflictException('Batch is not in planned status');
-    }
-    batch.status = 'brewing';
-    batch.startedAt = new Date();
-    return this.batchRepo.save(batch);
+    if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
+    return batch;
   }
 
   async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
@@ -282,6 +283,11 @@ export class ProductionService {
     }
     if (reading.type === 'density' && reading.value <= 0) {
       throw new BadRequestException('La densité doit être positive');
+    }
+    const setting = await this.settingRepo.findOne({ where: { tenantId, kind: 'reading_definitions' } });
+    const defs = (setting?.data ?? []) as { type: string; active: boolean }[];
+    if (defs.some((d) => d.type === reading.type && !d.active)) {
+      throw new BadRequestException('Ce type de relevé est désactivé');
     }
     const batch = await this.getBatch(id, tenantId);
     // spread the DTO fields; extra unknown keys are tolerated by jsonb column

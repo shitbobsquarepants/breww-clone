@@ -1,0 +1,102 @@
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 82d1dba..3f85c84 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -283,6 +283,11 @@ export class ProductionService {
+     if (reading.type === 'density' && reading.value <= 0) {
+       throw new BadRequestException('La densité doit être positive');
+     }
++    const setting = await this.settingRepo.findOne({ where: { tenantId, kind: 'reading_definitions' } });
++    const defs = (setting?.data ?? []) as { type: string; active: boolean }[];
++    if (defs.some((d) => d.type === reading.type && !d.active)) {
++      throw new BadRequestException('Ce type de relevé est désactivé');
++    }
+     const batch = await this.getBatch(id, tenantId);
+     // spread the DTO fields; extra unknown keys are tolerated by jsonb column
+     const readingEntry = {
+diff --git a/apps/web/components/ReadingsTab.tsx b/apps/web/components/ReadingsTab.tsx
+index 820ca80..7972535 100644
+--- a/apps/web/components/ReadingsTab.tsx
++++ b/apps/web/components/ReadingsTab.tsx
+@@ -1,5 +1,5 @@
+ 'use client';
+-import { useEffect, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
+ 
+ import { API } from '@/lib/api';
+ 
+@@ -45,6 +45,17 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
+   const [open, setOpen] = useState(false);
+   const [vals, setVals] = useState<Record<string, string>>({});
+   const [error, setError] = useState('');
++  const [saving, setSaving] = useState(false);
++  const dialog = useRef<HTMLDialogElement>(null);
++
++  // showModal() fournit le piège à focus, Échap et le retour du focus
++  useEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
++
++  function close() {
++    if (saving) return;
++    if (Object.values(vals).some(Boolean) && !window.confirm('Abandonner la saisie ?')) return;
++    setVals({}); setError(''); setOpen(false);
++  }
+ 
+   const today = (batch.readings || []).filter((r) => isToday(r.takenAt));
+   const doneTypes = new Set(today.map((r) => r.type));
+@@ -64,6 +75,7 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
+       return !Number.isFinite(n) || (k.type === 'ph' && (n < 0 || n > 14)) || (k.type === 'density' && n <= 0);
+     });
+     if (bad) { setError(`Valeur invalide : ${bad.label}`); return; }
++    setSaving(true);
+     for (const k of entries) {
+       const readingPayload: Record<string, unknown> = {
+         type: k.type,
+@@ -80,10 +92,16 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` },
+         body: JSON.stringify(readingPayload),
+-      });
+-      if (!res.ok) { setError(`Erreur ${res.status}`); return; }
++      }).catch(() => null);
++      if (!res?.ok) {
++        const body = await res?.json().catch(() => null);
++        setError(`${k.label} : ${body?.message ?? 'envoi impossible'}`);
++        setSaving(false); onSaved(); return;
++      }
++      // Retiré de la saisie : un nouvel essai ne le renverra pas
++      setVals((v) => ({ ...v, [k.type]: '' }));
+     }
+-    setVals({}); setOpen(false); onSaved();
++    setSaving(false); setVals({}); setOpen(false); onSaved();
+   }
+ 
+   return (
+@@ -105,20 +123,21 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
+       </div>
+       {missing.length > 0 && <p className="text-xs text-[#d08a14] mb-3">Encore nécessaire : {missing.map((k) => k.label).join(', ')}</p>}
+ 
+-      {!open ? (
+-        <button onClick={() => setOpen(true)} className="bg-denim text-white rounded px-3 py-2 text-sm">Saisir le relevé</button>
+-      ) : (
+-        <div className="space-y-2">
++      <button onClick={() => setOpen(true)} className="bg-denim text-white rounded px-3 py-2 text-sm">Saisir le relevé</button>
++      {open && (
++        <dialog ref={dialog} aria-label={`Relevé ${batch.name}`} onCancel={(e) => { e.preventDefault(); close(); }}
++          className="rounded-xl shadow p-5 w-full max-w-md space-y-2 backdrop:bg-black/40">
++          <h2 className="font-semibold">Relevé : {batch.name}</h2>
+           {kinds.map((k) => (
+             <input key={k.type} className="border rounded w-full p-2 text-sm" placeholder={k.unit ? `${k.label} (${k.unit})` : k.label}
+               inputMode={TEXT_TYPES.includes(k.type) ? 'text' : 'decimal'} value={vals[k.type] ?? ''} onChange={(e) => setVals({ ...vals, [k.type]: e.target.value })} />
+           ))}
+           {error && <p className="text-red-600 text-xs">{error}</p>}
+           <div className="flex gap-2">
+-            <button onClick={save} className="bg-denim text-white rounded px-3 py-2 text-sm">Enregistrer</button>
+-            <button onClick={() => setOpen(false)} className="text-sm underline">Annuler</button>
++            <button onClick={save} disabled={saving} className="bg-denim text-white rounded px-3 py-2 text-sm disabled:opacity-50">Enregistrer</button>
++            <button onClick={close} disabled={saving} className="text-sm underline">Annuler</button>
+           </div>
+-        </div>
++        </dialog>
+       )}
+     </div>
+   );

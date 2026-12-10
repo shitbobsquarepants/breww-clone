@@ -44,10 +44,16 @@ export default function BrewSheet() {
     load();
   }
 
+  const [starting, setStarting] = useState('');
+
   async function start(id: string) {
-    const res = await fetch(`${API}/production/batches/${id}/start`, { method: 'POST', headers: headers(), body: '{}' });
-    if (!res.ok) { setError(`Démarrage impossible (${res.status})`); return; }
-    load();
+    const batch = batches.find((b) => b.id === id);
+    if (!window.confirm(`Démarrer le brassin « ${batch?.name} » ?`)) return;
+    setStarting(id); setError('');
+    const res = await fetch(`${API}/production/batches/${id}/start`, { method: 'POST', headers: headers(), body: '{}' }).catch(() => null);
+    if (!res?.ok) setError(res?.status === 409 ? 'Brassin déjà démarré' : 'Démarrage impossible');
+    await load().catch(() => setError('API injoignable'));
+    setStarting('');
   }
 
   return (
@@ -84,7 +90,7 @@ export default function BrewSheet() {
                   <td>{b.status}</td>
                   <td>{b.plannedVolume != null ? `${Number(b.plannedVolume)} ${b.plannedVolumeUnit ?? ''}` : '-'}</td>
                   <td>{b.readings?.length ?? 0}</td>
-                  <td>{b.status === 'planned' && <button onClick={() => start(b.id)} className="underline">Démarrer</button>}</td>
+                  <td>{b.status === 'planned' && <button onClick={() => start(b.id)} disabled={!!starting} className="underline disabled:opacity-50">Démarrer</button>}</td>
                 </tr>
               ))}
               {batches.length === 0 && <tr><td colSpan={5} className="py-4 text-gray-500">Aucun brassin.</td></tr>}

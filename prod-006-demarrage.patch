@@ -1,0 +1,58 @@
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 3f85c84..5621f53 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -181,13 +181,14 @@ export class ProductionService {
+   }
+ 
+   async startBatch(id: string, tenantId: string) {
++    // Mise à jour conditionnelle : une seule requête simultanée peut réussir
++    const res = await this.batchRepo.update(
++      { id, tenantId, status: 'planned' },
++      { status: 'brewing', startedAt: new Date() },
++    );
+     const batch = await this.getBatch(id, tenantId);
+-    if (batch.status !== 'planned') {
+-      throw new ConflictException('Batch is not in planned status');
+-    }
+-    batch.status = 'brewing';
+-    batch.startedAt = new Date();
+-    return this.batchRepo.save(batch);
++    if (!res.affected) throw new ConflictException('Ce brassin n’est plus au statut planifié');
++    return batch;
+   }
+ 
+   async updateBrewSheet(id: string, tenantId: string, patch: Record<string, unknown>, userId: string | null = null) {
+diff --git a/apps/web/app/(app)/brew-sheet/page.tsx b/apps/web/app/(app)/brew-sheet/page.tsx
+index dd0ba05..4a7075a 100644
+--- a/apps/web/app/(app)/brew-sheet/page.tsx
++++ b/apps/web/app/(app)/brew-sheet/page.tsx
+@@ -44,10 +44,16 @@ export default function BrewSheet() {
+     load();
+   }
+ 
++  const [starting, setStarting] = useState('');
++
+   async function start(id: string) {
+-    const res = await fetch(`${API}/production/batches/${id}/start`, { method: 'POST', headers: headers(), body: '{}' });
+-    if (!res.ok) { setError(`Démarrage impossible (${res.status})`); return; }
+-    load();
++    const batch = batches.find((b) => b.id === id);
++    if (!window.confirm(`Démarrer le brassin « ${batch?.name} » ?`)) return;
++    setStarting(id); setError('');
++    const res = await fetch(`${API}/production/batches/${id}/start`, { method: 'POST', headers: headers(), body: '{}' }).catch(() => null);
++    if (!res?.ok) setError(res?.status === 409 ? 'Brassin déjà démarré' : 'Démarrage impossible');
++    await load().catch(() => setError('API injoignable'));
++    setStarting('');
+   }
+ 
+   return (
+@@ -84,7 +90,7 @@ export default function BrewSheet() {
+                   <td>{b.status}</td>
+                   <td>{b.plannedVolume != null ? `${Number(b.plannedVolume)} ${b.plannedVolumeUnit ?? ''}` : '-'}</td>
+                   <td>{b.readings?.length ?? 0}</td>
+-                  <td>{b.status === 'planned' && <button onClick={() => start(b.id)} className="underline">Démarrer</button>}</td>
++                  <td>{b.status === 'planned' && <button onClick={() => start(b.id)} disabled={!!starting} className="underline disabled:opacity-50">Démarrer</button>}</td>
+                 </tr>
+               ))}
+               {batches.length === 0 && <tr><td colSpan={5} className="py-4 text-gray-500">Aucun brassin.</td></tr>}
