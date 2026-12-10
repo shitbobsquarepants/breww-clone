@@ -3,6 +3,7 @@ import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import VesselIcon from '@/components/production/VesselIcon';
+import Planning from '@/components/production/Planning';
 import ProductionHeader from '@/components/production/ProductionHeader';
 import VesselsTable from '@/components/production/VesselsTable';
 import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
@@ -297,6 +298,9 @@ function Production() {
       )}
 
       {tab === TABS[2] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
+
+      {tab === TABS[3] && <Planning key="transfer" kind="transfer" batches={batches} vessels={vessels} onDone={load} />}
+      {tab === TABS[4] && <Planning key="packaging" kind="packaging" batches={batches} vessels={vessels} onDone={load} />}
 
       {tab === TABS[3] && (
         <section className="bg-white rounded-xl shadow p-6">
