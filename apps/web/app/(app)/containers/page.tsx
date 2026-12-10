@@ -70,10 +70,6 @@ export default function Containers() {
     load();
   }, []);
 
-  if (!sessionStorage.getItem('token')) {
-    return null;
-  }
-
   return (
     <main className='p-6'>
       <div className='flex items-center justify-between mb-4'>

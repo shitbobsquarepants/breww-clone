@@ -18,6 +18,7 @@
     "lint": "eslint 'src/**/*.ts' --fix"
   },
   "dependencies": {
+    "@breww/shared": "*",
     "@aws-sdk/client-s3": "^3.450.0",
     "@aws-sdk/s3-request-presigner": "^3.450.0",
     "@nestjs/common": "^10.3.0",

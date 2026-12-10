@@ -1,7 +1,7 @@
-import { IsString, IsNumber, IsOptional } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsIn } from 'class-validator';
 
 export class CreateReadingDto {
-  @IsString()
+  @IsIn(['density', 'ph', 'temperature', 'pressure', 'adjonctions', 'dry_hop', 'diacetyle'])
   type: 'density' | 'ph' | 'temperature' | 'pressure' | 'adjonctions' | 'dry_hop' | 'diacetyle' = 'density';
 
   @IsNumber()

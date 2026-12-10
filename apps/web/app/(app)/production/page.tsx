@@ -1,13 +1,13 @@
 'use client';
 import ReadingsTab from "@/components/ReadingsTab";
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
 
 import { API } from '@/lib/api';
 
 type Vessel = { id: string; name: string; type: string; capacity: string; capacityUnit: string; status: string };
 type Batch = { id: string; name: string; status: string; plannedVolume: string | null; plannedVolumeUnit: string | null; readings: any[]; vesselId: string | null };
-
-const TABS = ['Vue d\'ensemble', 'Brassins', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
 
 const VESSEL_STATUS: Record<string, [string, string]> = {
   available: ['Libre', 'bg-gray-400'],
@@ -33,8 +33,17 @@ const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => 
   <span className={`${cls} text-white text-xs font-medium rounded-full px-3 py-1`}>{children}</span>
 );
 
-export default function Production() {
-  const [tab, setTab] = useState(TABS[0]);
+export default function ProductionPage() {
+  return (
+    <Suspense fallback={<main className="p-8 text-denim">Chargement…</main>}>
+      <Production />
+    </Suspense>
+  );
+}
+
+function Production() {
+  const key = useSearchParams().get('tab');
+  const tab = TABS[Math.max(0, TAB_KEYS.indexOf(key ?? ''))];
   const [vessels, setVessels] = useState<Vessel[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selected, setSelected] = useState<Vessel | null>(null);
@@ -70,6 +79,8 @@ export default function Production() {
     }
   }
   useEffect(() => { load().catch(() => setError('API injoignable')); }, []);
+  // Couvre le clic, le lien direct et le bouton Retour
+  useEffect(() => { if (key === 'alerts') loadAlertes(); }, [key]);
 
   async function seedVessels() {
     const defs = [
@@ -170,18 +181,8 @@ export default function Production() {
 <p className="text-sm text-gray-400 mb-6">Suivez l'état de vos brassins, cuves et relevés en temps réel.</p>
       {error && <p className="text-red-600 mb-4">{error}</p>}
 
-      <div className="flex gap-6 border-b mb-6 text-sm overflow-x-auto">
-        {TABS.map((t) => {
-          const badge = t === 'Alertes' && outAlerts.length > 0
-            ? <span className="ml-2 px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">{outAlerts.length}</span>
-            : null;
-          return (
-            <button key={t} onClick={() => { setTab(t); if (t === 'Alertes') loadAlertes(); }}
-              className={`pb-3 whitespace-nowrap ${tab === t ? 'border-b-2 border-denim font-semibold' : 'text-gray-500'}`}>
-              {t}{badge}
-            </button>
-          );
-        })}
+      <div role="tablist" className="flex gap-6 border-b mb-6 text-sm overflow-x-auto">
+        <ProductionTabs active={tab} alertCount={outAlerts.length} />
       </div>
 
       {tab === TABS[0] && (

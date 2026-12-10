@@ -1,0 +1,82 @@
+diff --git a/apps/api/package.json b/apps/api/package.json
+index b896c6f..e7f3ece 100644
+--- a/apps/api/package.json
++++ b/apps/api/package.json
+@@ -18,6 +18,7 @@
+     "lint": "eslint 'src/**/*.ts' --fix"
+   },
+   "dependencies": {
++    "@breww/shared": "*",
+     "@aws-sdk/client-s3": "^3.450.0",
+     "@aws-sdk/s3-request-presigner": "^3.450.0",
+     "@nestjs/common": "^10.3.0",
+diff --git a/apps/api/src/production/dto/create-reading.dto.ts b/apps/api/src/production/dto/create-reading.dto.ts
+index ba0c3fa..da5a42e 100644
+--- a/apps/api/src/production/dto/create-reading.dto.ts
++++ b/apps/api/src/production/dto/create-reading.dto.ts
+@@ -1,7 +1,7 @@
+-import { IsString, IsNumber, IsOptional } from 'class-validator';
++import { IsString, IsNumber, IsOptional, IsIn } from 'class-validator';
+ 
+ export class CreateReadingDto {
+-  @IsString()
++  @IsIn(['density', 'ph', 'temperature', 'pressure', 'adjonctions', 'dry_hop', 'diacetyle'])
+   type: 'density' | 'ph' | 'temperature' | 'pressure' | 'adjonctions' | 'dry_hop' | 'diacetyle' = 'density';
+ 
+   @IsNumber()
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 7a2446d..e8d030d 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -277,6 +277,12 @@ export class ProductionService {
+   }
+ 
+   async addReading(id: string, tenantId: string, reading: any) {
++    if (reading.type === 'ph' && (reading.value < 0 || reading.value > 14)) {
++      throw new BadRequestException('pH hors plage (0 à 14)');
++    }
++    if (reading.type === 'density' && reading.value <= 0) {
++      throw new BadRequestException('La densité doit être positive');
++    }
+     const batch = await this.getBatch(id, tenantId);
+     // spread the DTO fields; extra unknown keys are tolerated by jsonb column
+     const readingEntry = {
+diff --git a/apps/api/tsconfig.json b/apps/api/tsconfig.json
+index 0e72053..c54a2f7 100644
+--- a/apps/api/tsconfig.json
++++ b/apps/api/tsconfig.json
+@@ -25,5 +25,5 @@
+     }
+   },
+   "include": ["src/**/*.ts", "../apps/api/src/customers/**/*.ts"],
+-  "exclude": ["node_modules", "dist", "test"]
++  "exclude": ["node_modules", "dist", "test", "**/* 2.ts"]
+ }
+\ No newline at end of file
+diff --git a/package.json b/package.json
+index d14bf34..e810952 100644
+--- a/package.json
++++ b/package.json
+@@ -2,6 +2,7 @@
+   "name": "breww-clone",
+   "version": "1.0.0",
+   "private": true,
++  "packageManager": "npm@10.9.9",
+   "description": "Breww Clone — Multi-tenant Brewery ERP SaaS",
+   "workspaces": [
+     "apps/*",
+diff --git a/turbo.json b/turbo.json
+new file mode 100644
+index 0000000..a653dea
+--- /dev/null
++++ b/turbo.json
+@@ -0,0 +1,9 @@
++{
++  "$schema": "https://turbo.build/schema.json",
++  "tasks": {
++    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },
++    "dev": { "cache": false, "persistent": true },
++    "lint": {},
++    "test": { "dependsOn": ["^build"] }
++  }
++}

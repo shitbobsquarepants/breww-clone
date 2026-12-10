@@ -2,6 +2,7 @@
   "name": "breww-clone",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "npm@10.9.9",
   "description": "Breww Clone — Multi-tenant Brewery ERP SaaS",
   "workspaces": [
     "apps/*",

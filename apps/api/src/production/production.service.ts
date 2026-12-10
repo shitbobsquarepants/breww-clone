@@ -79,7 +79,7 @@ export class ProductionService {
     return saved;
   }
 
-  private static SETTING_KINDS = ['input_variables', 'calculated_variables', 'stage_types'];
+  private static SETTING_KINDS = ['input_variables', 'calculated_variables', 'stage_types', 'reading_definitions'];
 
   async getSetting(tenantId: string, kind: string) {
     if (!ProductionService.SETTING_KINDS.includes(kind)) throw new BadRequestException('Unknown setting');
@@ -277,6 +277,12 @@ export class ProductionService {
   }
 
   async addReading(id: string, tenantId: string, reading: any) {
+    if (reading.type === 'ph' && (reading.value < 0 || reading.value > 14)) {
+      throw new BadRequestException('pH hors plage (0 à 14)');
+    }
+    if (reading.type === 'density' && reading.value <= 0) {
+      throw new BadRequestException('La densité doit être positive');
+    }
     const batch = await this.getBatch(id, tenantId);
     // spread the DTO fields; extra unknown keys are tolerated by jsonb column
     const readingEntry = {

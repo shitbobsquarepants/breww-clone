@@ -1,0 +1,96 @@
+diff --git a/apps/web/app/(app)/containers/page.tsx b/apps/web/app/(app)/containers/page.tsx
+index 95e67b2..118c692 100644
+--- a/apps/web/app/(app)/containers/page.tsx
++++ b/apps/web/app/(app)/containers/page.tsx
+@@ -70,10 +70,6 @@ export default function Containers() {
+     load();
+   }, []);
+ 
+-  if (!sessionStorage.getItem('token')) {
+-    return null;
+-  }
+-
+   return (
+     <main className='p-6'>
+       <div className='flex items-center justify-between mb-4'>
+diff --git a/apps/web/components/ReadingsTab.tsx b/apps/web/components/ReadingsTab.tsx
+index c3e4152..87b4684 100644
+--- a/apps/web/components/ReadingsTab.tsx
++++ b/apps/web/components/ReadingsTab.tsx
+@@ -16,6 +16,10 @@ const KINDS: { type: Reading['type']; label: string; unit: string }[] = [
+   { type: 'diacetyle', label: 'Diacétyle', unit: '' },
+ ];
+ 
++const TEXT_TYPES: Reading['type'][] = ['adjonctions', 'dry_hop', 'diacetyle'];
++const REQUIRED: Reading['type'][] = ['density', 'ph', 'temperature'];
++const num = (v: string) => Number(v.trim().replace(',', '.'));
++
+ const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+ 
+ function badge(done: number, total: number): [string, string] {
+@@ -38,18 +42,25 @@ function Tile({ batch, onSaved }: { batch: Batch; onSaved: () => void }) {
+ 
+   const today = (batch.readings || []).filter((r) => isToday(r.takenAt));
+   const doneTypes = new Set(today.map((r) => r.type));
+-  const missing = KINDS.filter((k) => !doneTypes.has(k.type));
+-  const [label, cls] = badge(KINDS.length - missing.length, KINDS.length);
++  const missing = KINDS.filter((k) => REQUIRED.includes(k.type) && !doneTypes.has(k.type));
++  const [label, cls] = badge(REQUIRED.length - missing.length, REQUIRED.length);
+   const last = [...(batch.readings || [])].reverse().find((r) => r.type === 'density');
+ 
+   async function save() {
+     setError('');
+     const entries = KINDS.filter((k) => vals[k.type] !== undefined && vals[k.type] !== '');
+     if (entries.length === 0) { setError('Saisis au moins une valeur'); return; }
++    // Tout valider avant le premier envoi, pour éviter un enregistrement partiel
++    const bad = entries.find((k) => {
++      if (TEXT_TYPES.includes(k.type)) return false;
++      const n = num(vals[k.type]);
++      return !Number.isFinite(n) || (k.type === 'ph' && (n < 0 || n > 14)) || (k.type === 'density' && n <= 0);
++    });
++    if (bad) { setError(`Valeur invalide : ${bad.label}`); return; }
+     for (const k of entries) {
+       const readingPayload: Record<string, unknown> = {
+         type: k.type,
+-        value: Number(vals[k.type].replace(',', '.')),
++        value: TEXT_TYPES.includes(k.type) ? 0 : num(vals[k.type]),
+         unit: k.unit,
+         takenBy: userEmail(),
+         notes: null,
+@@ -92,8 +103,8 @@ function Tile({ batch, onSaved }: { batch: Batch; onSaved: () => void }) {
+       ) : (
+         <div className="space-y-2">
+           {KINDS.map((k) => (
+-            <input key={k.type} className="border rounded w-full p-2 text-sm" placeholder={`${k.label} (${k.unit})`}
+-              inputMode="decimal" value={vals[k.type] ?? ''} onChange={(e) => setVals({ ...vals, [k.type]: e.target.value })} />
++            <input key={k.type} className="border rounded w-full p-2 text-sm" placeholder={k.unit ? `${k.label} (${k.unit})` : k.label}
++              inputMode={TEXT_TYPES.includes(k.type) ? 'text' : 'decimal'} value={vals[k.type] ?? ''} onChange={(e) => setVals({ ...vals, [k.type]: e.target.value })} />
+           ))}
+           {error && <p className="text-red-600 text-xs">{error}</p>}
+           <div className="flex gap-2">
+diff --git a/apps/web/next.config.ts b/apps/web/next.config.ts
+index f8a9ced..8ff2325 100644
+--- a/apps/web/next.config.ts
++++ b/apps/web/next.config.ts
+@@ -1,5 +1,4 @@
+ import type { NextConfig } from 'next';
+-import rehypeMermaid from 'rehype-mermaid';
+ 
+ const nextConfig: NextConfig = {
+   images: {
+diff --git a/apps/web/tailwind.config.ts b/apps/web/tailwind.config.ts
+index 058546d..334858d 100644
+--- a/apps/web/tailwind.config.ts
++++ b/apps/web/tailwind.config.ts
+@@ -1,5 +1,4 @@
+ import type { Config } from 'tailwindcss';
+-import { skeleton } from '@tailwindcss/typography';
+ 
+ export default {
+   darkMode: 'class',
+@@ -20,5 +19,4 @@ export default {
+       },
+     },
+   },
+-  plugins: [skeleton],
+ } satisfies Config;
