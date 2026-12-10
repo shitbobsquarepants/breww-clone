@@ -3,6 +3,8 @@ import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import VesselIcon from '@/components/production/VesselIcon';
+import Cleaning from '@/components/production/Cleaning';
+import Brewing from '@/components/production/Brewing';
 import Planning from '@/components/production/Planning';
 import ProductionHeader from '@/components/production/ProductionHeader';
 import VesselsTable from '@/components/production/VesselsTable';
@@ -297,12 +299,14 @@ function Production() {
         </>
       )}
 
-      {tab === TABS[2] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
+      {tab === TABS[2] && <Brewing batches={batches} onChange={load} />}
 
-      {tab === TABS[3] && <Planning key="transfer" kind="transfer" batches={batches} vessels={vessels} onDone={load} />}
-      {tab === TABS[4] && <Planning key="packaging" kind="packaging" batches={batches} vessels={vessels} onDone={load} />}
+      {tab === TABS[3] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
 
-      {tab === TABS[3] && (
+      {tab === TABS[4] && <Planning key="transfer" kind="transfer" batches={batches} vessels={vessels} onDone={load} />}
+      {tab === TABS[5] && <Planning key="packaging" kind="packaging" batches={batches} vessels={vessels} onDone={load} />}
+
+      {tab === TABS[4] && (
         <section className="bg-white rounded-xl shadow p-6">
           <h2 className="text-lg font-semibold mb-4">Transferts de cuve</h2>
           <p className="text-sm text-gray-600 mb-6">Transférez un brassin de brassage ou fermentation vers une cuve cible disponible.</p>
@@ -359,7 +363,7 @@ function Production() {
         </section>
       )}
 
-      {tab === TABS[4] && (
+      {tab === TABS[5] && (
         <section className="bg-white rounded-xl shadow p-6">
           <h2 className="text-lg font-semibold mb-4">Conditionnements</h2>
           <p className="text-sm text-gray-600 mb-6">Conditionnez les brassins en fermentation prêts à être embouteillés/mis en fût.</p>
@@ -408,7 +412,9 @@ function Production() {
         </section>
       )}
 
-      {tab === TABS[5] && (
+      {tab === TABS[6] && <Cleaning vessels={vessels} />}
+
+      {tab === TABS[6] && (
         <section className="bg-white rounded-xl shadow p-6">
           <h2 className="text-lg font-semibold mb-4">CIP & maintenance</h2>
           <p className="text-sm text-gray-600 mb-6">Modifiez le statut d'une cuve : nettoyage, maintenance ou remise en service.</p>
@@ -480,7 +486,7 @@ function Production() {
         </section>
       )}
 
-      {tab === TABS[6] && (
+      {tab === TABS[7] && (
         <section className="bg-white rounded-xl shadow p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold">Alertes de déviation</h2>

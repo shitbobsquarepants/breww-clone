@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import BatchActions from '@/components/production/BatchActions';
 import BatchHistory from '@/components/production/BatchHistory';
 import { useParams } from 'next/navigation';
 import { Action, Stage, computeCalc, deviation, stagesOf, useRecipeSettings, userId } from '@/lib/recipe';
@@ -177,6 +178,7 @@ export default function BrewSheet() {
           })}
         </section>
       )}
+      {batch && <BatchActions batchId={id} batch={batch} onDone={load} />}
       <BatchHistory batchId={id} refresh={batch} />
     </main>
   );

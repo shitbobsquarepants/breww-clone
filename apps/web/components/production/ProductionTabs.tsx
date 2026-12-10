@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
-export const TABS = ['Vue d\'ensemble', 'Cuves & brassins', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
-export const TAB_KEYS = ['overview', 'batches', 'readings', 'transfers', 'packaging', 'cleaning', 'alerts'];
+export const TABS = ['Vue d\'ensemble', 'Cuves & brassins', 'Brassage', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
+export const TAB_KEYS = ['overview', 'batches', 'brewing', 'readings', 'transfers', 'packaging', 'cleaning', 'alerts'];
 
 export default function ProductionTabs({ active, alertCount }: { active: string; alertCount: number }) {
   return (

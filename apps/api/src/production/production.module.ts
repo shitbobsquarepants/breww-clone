@@ -1,4 +1,5 @@
 import { PlanController } from './plan.controller';
+import { CleaningController } from './cleaning.controller';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
@@ -16,7 +17,7 @@ import { ProductionController } from './production.controller';
     TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeSetting, BatchEvent, Batch, Vessel]),
   ],
   providers: [ProductionService, BeerXMLService],
-  controllers: [BeerXMLController, ProductionController, PlanController],
+  controllers: [BeerXMLController, ProductionController, PlanController, CleaningController],
   exports: [ProductionService, BeerXMLService],
 })
 export class ProductionModule {}

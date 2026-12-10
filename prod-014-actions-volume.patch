@@ -1,0 +1,149 @@
+diff --git a/apps/api/src/production/dto/volume-adjustment.dto.ts b/apps/api/src/production/dto/volume-adjustment.dto.ts
+new file mode 100644
+index 0000000..87e7710
+--- /dev/null
++++ b/apps/api/src/production/dto/volume-adjustment.dto.ts
+@@ -0,0 +1,7 @@
++import { IsIn, IsNotEmpty, IsNumber, IsPositive, IsString, MaxLength } from 'class-validator';
++
++export class VolumeAdjustmentDto {
++  @IsIn(['add', 'reduce']) adjustmentType!: 'add' | 'reduce';
++  @IsNumber() @IsPositive() amount!: number;
++  @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
++}
+diff --git a/apps/api/src/production/production.controller.ts b/apps/api/src/production/production.controller.ts
+index 97ece8e..234743b 100644
+--- a/apps/api/src/production/production.controller.ts
++++ b/apps/api/src/production/production.controller.ts
+@@ -14,6 +14,7 @@ import {
+ import { ProductionService } from './production.service';
+ import { AuthGuard } from '../common/guards/auth.guard';
+ import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
++import { VolumeAdjustmentDto } from './dto/volume-adjustment.dto';
+ import { Roles } from '../common/decorators/roles.decorator';
+ import { TenantRole } from '@breww/shared';
+ import { CreateRecipeDto } from './dto/create-recipe.dto';
+@@ -108,6 +109,12 @@ export class ProductionController {
+     return this.productionService.getBatch(id, tenantId);
+   }
+ 
++  @Post('batches/:id/actions/volume-adjustment')
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  async adjustVolume(@Param('id') id: string, @Tenant() tenantId: string, @CurrentUser() user: any, @Body() dto: VolumeAdjustmentDto) {
++    return this.productionService.adjustVolume(id, tenantId, dto, user.userId);
++  }
++
+   @Get('batches/:id/events')
+   async getBatchEvents(@Param('id') id: string, @Tenant() tenantId: string) {
+     return this.productionService.getBatchEvents(id, tenantId);
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 6d8268a..546d296 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -34,6 +34,27 @@ export class ProductionService {
+     return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
+   }
+ 
++  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason: string }, actorId?: string) {
++    return this.dataSource.transaction(async (em) => {
++      const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
++      if (!batch) throw new NotFoundException('Batch not found');
++      if (batch.status !== 'brewing' && batch.status !== 'fermenting') {
++        throw new ConflictException({ code: 'INVALID_BATCH_TRANSITION', message: 'Ce brassin n’est pas en cours' });
++      }
++      const useActual = batch.actualVolume != null;
++      const unit = (useActual ? batch.actualVolumeUnit : batch.plannedVolumeUnit) ?? 'L';
++      const before = Number((useActual ? batch.actualVolume : batch.plannedVolume) ?? 0);
++      const after = Math.round((before + (data.adjustmentType === 'add' ? data.amount : -data.amount)) * 100) / 100;
++      if (after < 0) {
++        throw new ConflictException({ code: 'INSUFFICIENT_BATCH_VOLUME', message: `Volume insuffisant : ${before} ${unit} disponibles`, available: before, requested: data.amount, unit });
++      }
++      batch.actualVolume = after;
++      batch.actualVolumeUnit = unit;
++      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit} : ${data.reason}`, actorId);
++      return em.save(batch);
++    });
++  }
++
+   // --- Recipes ---
+ 
+   async createRecipe(tenantId: string, data: any) {
+diff --git a/apps/web/app/(app)/brew-sheet/[id]/page.tsx b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+index 3b74eab..168d312 100644
+--- a/apps/web/app/(app)/brew-sheet/[id]/page.tsx
++++ b/apps/web/app/(app)/brew-sheet/[id]/page.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ import { useEffect, useState } from 'react';
++import BatchActions from '@/components/production/BatchActions';
+ import BatchHistory from '@/components/production/BatchHistory';
+ import { useParams } from 'next/navigation';
+ import { Action, Stage, computeCalc, deviation, stagesOf, useRecipeSettings, userId } from '@/lib/recipe';
+@@ -177,6 +178,7 @@ export default function BrewSheet() {
+           })}
+         </section>
+       )}
++      {batch && <BatchActions batchId={id} batch={batch} onDone={load} />}
+       <BatchHistory batchId={id} refresh={batch} />
+     </main>
+   );
+diff --git a/apps/web/components/production/BatchActions.tsx b/apps/web/components/production/BatchActions.tsx
+new file mode 100644
+index 0000000..9e639e3
+--- /dev/null
++++ b/apps/web/components/production/BatchActions.tsx
+@@ -0,0 +1,54 @@
++'use client';
++import Link from 'next/link';
++import { useState } from 'react';
++import { API } from '@/lib/api';
++
++type Batch = { status: string; plannedVolume?: number | string | null; plannedVolumeUnit?: string | null; actualVolume?: number | string | null; actualVolumeUnit?: string | null };
++
++export default function BatchActions({ batchId, batch, onDone }: { batchId: string; batch: Batch; onDone: () => void }) {
++  const [open, setOpen] = useState(false);
++  const [type, setType] = useState('reduce');
++  const [amount, setAmount] = useState('');
++  const [reason, setReason] = useState('');
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++  if (batch.status !== 'brewing' && batch.status !== 'fermenting') return null;
++
++  const volume = batch.actualVolume ?? batch.plannedVolume;
++  const unit = (batch.actualVolume != null ? batch.actualVolumeUnit : batch.plannedVolumeUnit) ?? '';
++  const value = Number(amount.replace(',', '.'));
++
++  async function save() {
++    setBusy(true); setError('');
++    const res = await fetch(`${API}/production/batches/${batchId}/actions/volume-adjustment`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` },
++      body: JSON.stringify({ adjustmentType: type, amount: value, reason }),
++    }).catch(() => null);
++    setBusy(false);
++    if (!res?.ok) { setError(String((await res?.json().catch(() => null))?.message ?? 'Envoi impossible')); return; }
++    setOpen(false); setAmount(''); setReason(''); onDone();
++  }
++
++  return (
++    <section className="bg-white rounded-xl shadow p-5 mt-6 text-sm">
++      <div className="flex flex-wrap gap-2 items-center">
++        <h2 className="font-semibold mr-auto">Actions · volume : {volume != null ? `${Number(volume)} ${unit}` : 'inconnu'}</h2>
++        <button onClick={() => setOpen(!open)} className="border rounded px-3 py-2">Ajuster le volume</button>
++        <Link href="/production?tab=transfers" className="border rounded px-3 py-2">Transférer</Link>
++        <Link href="/production?tab=packaging" className="border rounded px-3 py-2">Conditionner</Link>
++      </div>
++      {open && (
++        <div className="flex flex-wrap gap-2 mt-3">
++          <select aria-label="Type" className="border rounded p-2" value={type} onChange={(e) => setType(e.target.value)}>
++            <option value="reduce">Retirer</option><option value="add">Ajouter</option>
++          </select>
++          <input aria-label="Quantité" placeholder={`Quantité (${unit})`} inputMode="decimal" className="border rounded p-2 w-36" value={amount} onChange={(e) => setAmount(e.target.value)} />
++          <input aria-label="Motif" placeholder="Motif" className="border rounded p-2" value={reason} onChange={(e) => setReason(e.target.value)} />
++          <button disabled={busy || !(value > 0) || !reason.trim()} onClick={save} className="bg-denim text-white rounded px-3 py-2 disabled:opacity-50">Valider</button>
++          {error && <p className="text-red-600 w-full">{error}</p>}
++        </div>
++      )}
++    </section>
++  );
++}

@@ -190,6 +190,9 @@ export class Batch {
   @Column({ type: "timestamp", nullable: true })
   declare startedAt: Date | null;
 
+  @Column({ type: "timestamptz", nullable: true })
+  declare plannedStartAt: Date | null;
+
   @Column({ type: "timestamp", nullable: true })
   declare finishedAt: Date | null;
 

@@ -34,6 +34,33 @@ export class ProductionService {
     return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
   }
 
+  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason: string }, actorId?: string) {
+    return this.dataSource.transaction(async (em) => {
+      const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
+      if (!batch) throw new NotFoundException('Batch not found');
+      if (batch.status !== 'brewing' && batch.status !== 'fermenting') {
+        throw new ConflictException({ code: 'INVALID_BATCH_TRANSITION', message: 'Ce brassin n’est pas en cours' });
+      }
+      const useActual = batch.actualVolume != null;
+      const unit = (useActual ? batch.actualVolumeUnit : batch.plannedVolumeUnit) ?? 'L';
+      const before = Number((useActual ? batch.actualVolume : batch.plannedVolume) ?? 0);
+      const after = Math.round((before + (data.adjustmentType === 'add' ? data.amount : -data.amount)) * 100) / 100;
+      if (after < 0) {
+        throw new ConflictException({ code: 'INSUFFICIENT_BATCH_VOLUME', message: `Volume insuffisant : ${before} ${unit} disponibles`, available: before, requested: data.amount, unit });
+      }
+      batch.actualVolume = after;
+      batch.actualVolumeUnit = unit;
+      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit} : ${data.reason}`, actorId);
+      return em.save(batch);
+    });
+  }
+
+  async scheduleBatch(id: string, tenantId: string, plannedStartAt: string) {
+    const res = await this.batchRepo.update({ id, tenantId, status: 'planned' }, { plannedStartAt: new Date(plannedStartAt) });
+    if (!res.affected) throw new ConflictException('Seul un brassin planifié peut être daté');
+    return { ok: true };
+  }
+
   // --- Recipes ---
 
   async createRecipe(tenantId: string, data: any) {

@@ -14,6 +14,8 @@ import {
 import { ProductionService } from './production.service';
 import { AuthGuard } from '../common/guards/auth.guard';
 import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
+import { VolumeAdjustmentDto } from './dto/volume-adjustment.dto';
+import { ScheduleBatchDto } from './dto/schedule-batch.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { TenantRole } from '@breww/shared';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
@@ -106,6 +108,18 @@ export class ProductionController {
   @Get('batches/:id')
   async getBatch(@Param('id') id: string, @Tenant() tenantId: string) {
     return this.productionService.getBatch(id, tenantId);
+  }
+
+  @Post('batches/:id/actions/volume-adjustment')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async adjustVolume(@Param('id') id: string, @Tenant() tenantId: string, @CurrentUser() user: any, @Body() dto: VolumeAdjustmentDto) {
+    return this.productionService.adjustVolume(id, tenantId, dto, user.userId);
+  }
+
+  @Post('batches/:id/schedule')
+  @Roles(TenantRole.BREWER, TenantRole.OWNER)
+  async scheduleBatch(@Param('id') id: string, @Tenant() tenantId: string, @Body() dto: ScheduleBatchDto) {
+    return this.productionService.scheduleBatch(id, tenantId, dto.plannedStartAt);
   }
 
   @Get('batches/:id/events')

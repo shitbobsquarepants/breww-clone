@@ -1,0 +1,215 @@
+diff --git a/apps/api/src/production/dto/schedule-batch.dto.ts b/apps/api/src/production/dto/schedule-batch.dto.ts
+new file mode 100644
+index 0000000..e0bcccd
+--- /dev/null
++++ b/apps/api/src/production/dto/schedule-batch.dto.ts
+@@ -0,0 +1,5 @@
++import { IsDateString } from 'class-validator';
++
++export class ScheduleBatchDto {
++  @IsDateString() plannedStartAt!: string;
++}
+diff --git a/apps/api/src/production/production.controller.ts b/apps/api/src/production/production.controller.ts
+index 234743b..b1faf1d 100644
+--- a/apps/api/src/production/production.controller.ts
++++ b/apps/api/src/production/production.controller.ts
+@@ -15,6 +15,7 @@ import { ProductionService } from './production.service';
+ import { AuthGuard } from '../common/guards/auth.guard';
+ import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
+ import { VolumeAdjustmentDto } from './dto/volume-adjustment.dto';
++import { ScheduleBatchDto } from './dto/schedule-batch.dto';
+ import { Roles } from '../common/decorators/roles.decorator';
+ import { TenantRole } from '@breww/shared';
+ import { CreateRecipeDto } from './dto/create-recipe.dto';
+@@ -115,6 +116,12 @@ export class ProductionController {
+     return this.productionService.adjustVolume(id, tenantId, dto, user.userId);
+   }
+ 
++  @Post('batches/:id/schedule')
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  async scheduleBatch(@Param('id') id: string, @Tenant() tenantId: string, @Body() dto: ScheduleBatchDto) {
++    return this.productionService.scheduleBatch(id, tenantId, dto.plannedStartAt);
++  }
++
+   @Get('batches/:id/events')
+   async getBatchEvents(@Param('id') id: string, @Tenant() tenantId: string) {
+     return this.productionService.getBatchEvents(id, tenantId);
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 546d296..7ee3da8 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -55,6 +55,12 @@ export class ProductionService {
+     });
+   }
+ 
++  async scheduleBatch(id: string, tenantId: string, plannedStartAt: string) {
++    const res = await this.batchRepo.update({ id, tenantId, status: 'planned' }, { plannedStartAt: new Date(plannedStartAt) });
++    if (!res.affected) throw new ConflictException('Seul un brassin planifié peut être daté');
++    return { ok: true };
++  }
++
+   // --- Recipes ---
+ 
+   async createRecipe(tenantId: string, data: any) {
+diff --git a/apps/api/src/production/recipe.entity.ts b/apps/api/src/production/recipe.entity.ts
+index 88a8c86..2f478f0 100644
+--- a/apps/api/src/production/recipe.entity.ts
++++ b/apps/api/src/production/recipe.entity.ts
+@@ -190,6 +190,9 @@ export class Batch {
+   @Column({ type: "timestamp", nullable: true })
+   declare startedAt: Date | null;
+ 
++  @Column({ type: "timestamptz", nullable: true })
++  declare plannedStartAt: Date | null;
++
+   @Column({ type: "timestamp", nullable: true })
+   declare finishedAt: Date | null;
+ 
+diff --git a/apps/web/app/(app)/production/page.tsx b/apps/web/app/(app)/production/page.tsx
+index 8c88f6e..4faf16d 100644
+--- a/apps/web/app/(app)/production/page.tsx
++++ b/apps/web/app/(app)/production/page.tsx
+@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
+ import { useSearchParams } from 'next/navigation';
+ import VesselIcon from '@/components/production/VesselIcon';
+ import Cleaning from '@/components/production/Cleaning';
++import Brewing from '@/components/production/Brewing';
+ import Planning from '@/components/production/Planning';
+ import ProductionHeader from '@/components/production/ProductionHeader';
+ import VesselsTable from '@/components/production/VesselsTable';
+@@ -298,12 +299,14 @@ function Production() {
+         </>
+       )}
+ 
+-      {tab === TABS[2] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
++      {tab === TABS[2] && <Brewing batches={batches} onChange={load} />}
+ 
+-      {tab === TABS[3] && <Planning key="transfer" kind="transfer" batches={batches} vessels={vessels} onDone={load} />}
+-      {tab === TABS[4] && <Planning key="packaging" kind="packaging" batches={batches} vessels={vessels} onDone={load} />}
++      {tab === TABS[3] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
+ 
+-      {tab === TABS[3] && (
++      {tab === TABS[4] && <Planning key="transfer" kind="transfer" batches={batches} vessels={vessels} onDone={load} />}
++      {tab === TABS[5] && <Planning key="packaging" kind="packaging" batches={batches} vessels={vessels} onDone={load} />}
++
++      {tab === TABS[4] && (
+         <section className="bg-white rounded-xl shadow p-6">
+           <h2 className="text-lg font-semibold mb-4">Transferts de cuve</h2>
+           <p className="text-sm text-gray-600 mb-6">Transférez un brassin de brassage ou fermentation vers une cuve cible disponible.</p>
+@@ -360,7 +363,7 @@ function Production() {
+         </section>
+       )}
+ 
+-      {tab === TABS[4] && (
++      {tab === TABS[5] && (
+         <section className="bg-white rounded-xl shadow p-6">
+           <h2 className="text-lg font-semibold mb-4">Conditionnements</h2>
+           <p className="text-sm text-gray-600 mb-6">Conditionnez les brassins en fermentation prêts à être embouteillés/mis en fût.</p>
+@@ -409,9 +412,9 @@ function Production() {
+         </section>
+       )}
+ 
+-      {tab === TABS[5] && <Cleaning vessels={vessels} />}
++      {tab === TABS[6] && <Cleaning vessels={vessels} />}
+ 
+-      {tab === TABS[5] && (
++      {tab === TABS[6] && (
+         <section className="bg-white rounded-xl shadow p-6">
+           <h2 className="text-lg font-semibold mb-4">CIP & maintenance</h2>
+           <p className="text-sm text-gray-600 mb-6">Modifiez le statut d'une cuve : nettoyage, maintenance ou remise en service.</p>
+@@ -483,7 +486,7 @@ function Production() {
+         </section>
+       )}
+ 
+-      {tab === TABS[6] && (
++      {tab === TABS[7] && (
+         <section className="bg-white rounded-xl shadow p-6">
+           <div className="flex items-center justify-between mb-4">
+             <h2 className="text-lg font-semibold">Alertes de déviation</h2>
+diff --git a/apps/web/components/production/Brewing.tsx b/apps/web/components/production/Brewing.tsx
+new file mode 100644
+index 0000000..85de361
+--- /dev/null
++++ b/apps/web/components/production/Brewing.tsx
+@@ -0,0 +1,67 @@
++'use client';
++import Link from 'next/link';
++import { useState } from 'react';
++import { API } from '@/lib/api';
++
++type Batch = { id: string; name: string; status: string; plannedStartAt?: string | null; startedAt?: string | null; plannedVolume: string | null; plannedVolumeUnit: string | null };
++
++const day = (d: Date) => d.toLocaleDateString('fr-CA');
++
++export default function Brewing({ batches, onChange }: { batches: Batch[]; onChange: () => void }) {
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  const today = day(new Date());
++  const next = new Date(); next.setDate(next.getDate() + 1);
++  const tomorrow = day(next);
++  const planned = batches.filter((b) => b.status === 'planned');
++  const at = (b: Batch) => (b.plannedStartAt ? day(new Date(b.plannedStartAt)) : '');
++
++  async function post(id: string, action: 'start' | 'schedule', body: object) {
++    setBusy(true); setError('');
++    const res = await fetch(`${API}/production/batches/${id}/${action}`, {
++      method: 'POST', body: JSON.stringify(body),
++      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` },
++    }).catch(() => null);
++    if (!res?.ok) setError(String((await res?.json().catch(() => null))?.message ?? 'Envoi impossible'));
++    onChange(); setBusy(false);
++  }
++
++  const groups: [string, Batch[]][] = [
++    ['En retard', planned.filter((b) => at(b) && at(b) < today)],
++    ['Prévus aujourd’hui', planned.filter((b) => at(b) === today)],
++    ['Prévus demain', planned.filter((b) => at(b) === tomorrow)],
++    ['Plus tard', planned.filter((b) => at(b) > tomorrow)],
++    ['Sans date', planned.filter((b) => !at(b))],
++    ['Démarrés ces 7 derniers jours', batches.filter((b) => b.startedAt && Date.now() - new Date(b.startedAt).getTime() < 7 * 86400000)],
++  ];
++
++  return (
++    <section className="bg-white rounded-xl shadow p-6 text-sm">
++      <div className="flex items-center mb-2">
++        <h2 className="text-lg font-semibold mr-auto">Brassage</h2>
++        <Link href="/brew-sheet" className="bg-[#16b364] text-white rounded px-3 py-2">+ Nouveau brassin</Link>
++      </div>
++      {error && <p className="text-red-600">{error}</p>}
++      {groups.map(([title, list]) => (
++        <div key={title} className="mt-4">
++          <h3 className="font-semibold">{title} ({list.length})</h3>
++          {list.length === 0 && <p className="text-gray-400">Aucun brassin.</p>}
++          {list.map((b) => (
++            <div key={b.id} className="flex flex-wrap items-center gap-3 border-b py-2">
++              <Link href={`/brew-sheet/${b.id}`} className="font-medium">{b.name}</Link>
++              <span>{b.plannedVolume ? `${Number(b.plannedVolume)} ${b.plannedVolumeUnit ?? ''}` : ''}</span>
++              {b.status === 'planned' && (
++                <>
++                  <input type="date" aria-label={`Date prévue de ${b.name}`} className="border rounded p-1 ml-auto" value={at(b)} disabled={busy}
++                    onChange={(e) => e.target.value && post(b.id, 'schedule', { plannedStartAt: new Date(`${e.target.value}T12:00`).toISOString() })} />
++                  <button disabled={busy} className="bg-denim text-white rounded px-3 py-1 disabled:opacity-50"
++                    onClick={() => window.confirm(`Démarrer « ${b.name} » ?`) && post(b.id, 'start', {})}>Démarrer</button>
++                </>
++              )}
++            </div>
++          ))}
++        </div>
++      ))}
++    </section>
++  );
++}
+diff --git a/apps/web/components/production/ProductionTabs.tsx b/apps/web/components/production/ProductionTabs.tsx
+index 5cb9ec6..64d4be5 100644
+--- a/apps/web/components/production/ProductionTabs.tsx
++++ b/apps/web/components/production/ProductionTabs.tsx
+@@ -1,7 +1,7 @@
+ import Link from 'next/link';
+ 
+-export const TABS = ['Vue d\'ensemble', 'Cuves & brassins', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
+-export const TAB_KEYS = ['overview', 'batches', 'readings', 'transfers', 'packaging', 'cleaning', 'alerts'];
++export const TABS = ['Vue d\'ensemble', 'Cuves & brassins', 'Brassage', 'Relevés', 'Transferts', 'Conditionnements', 'CIP & maintenance', 'Alertes'];
++export const TAB_KEYS = ['overview', 'batches', 'brewing', 'readings', 'transfers', 'packaging', 'cleaning', 'alerts'];
+ 
+ export default function ProductionTabs({ active, alertCount }: { active: string; alertCount: number }) {
+   return (

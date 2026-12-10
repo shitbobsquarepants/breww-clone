@@ -1,0 +1,195 @@
+diff --git a/apps/api/src/production/cleaning.controller.ts b/apps/api/src/production/cleaning.controller.ts
+new file mode 100644
+index 0000000..1f473db
+--- /dev/null
++++ b/apps/api/src/production/cleaning.controller.ts
+@@ -0,0 +1,53 @@
++import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
++import { DataSource } from 'typeorm';
++import { IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
++import { TenantRole } from '@breww/shared';
++import { AuthGuard } from '../common/guards/auth.guard';
++import { Roles } from '../common/decorators/roles.decorator';
++import { Tenant, CurrentUser } from '../common/decorators/tenant.decorator';
++import { CleaningProcess } from './cleaning.entity';
++import { Vessel } from './recipe.entity';
++
++class CreateProcessDto {
++  @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
++  @IsUUID() vesselId!: string;
++  @IsInt() @Min(1) @Max(730) everyDays!: number;
++  @IsOptional() @IsString() @MaxLength(4000) instructions?: string;
++}
++
++class RecordDto {
++  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
++}
++
++@Controller('production/cleaning')
++@UseGuards(AuthGuard)
++export class CleaningController {
++  constructor(private dataSource: DataSource) {}
++
++  @Get()
++  list(@Tenant() tenantId: string) {
++    return this.dataSource.getRepository(CleaningProcess).find({ where: { tenantId }, order: { nextDueAt: 'ASC' } });
++  }
++
++  @Post()
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  async create(@Tenant() tenantId: string, @Body() dto: CreateProcessDto) {
++    const vessel = await this.dataSource.getRepository(Vessel).findOne({ where: { id: dto.vesselId, tenantId } });
++    if (!vessel) throw new NotFoundException('Cuve introuvable');
++    const repo = this.dataSource.getRepository(CleaningProcess);
++    return repo.save(repo.create({ ...dto, tenantId, nextDueAt: new Date(), records: [] }));
++  }
++
++  @Post(':id/records')
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  record(@Param('id', ParseUUIDPipe) id: string, @Tenant() tenantId: string, @CurrentUser() user: any, @Body() dto: RecordDto) {
++    return this.dataSource.transaction(async (em) => {
++      const process = await em.findOne(CleaningProcess, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
++      if (!process) throw new NotFoundException('Processus introuvable');
++      const now = new Date();
++      process.records = [{ at: now.toISOString(), by: user.email ?? user.userId, notes: dto.notes ?? '' }, ...process.records];
++      process.nextDueAt = new Date(now.getTime() + process.everyDays * 86400000);
++      return em.save(process);
++    });
++  }
++}
+diff --git a/apps/api/src/production/cleaning.entity.ts b/apps/api/src/production/cleaning.entity.ts
+new file mode 100644
+index 0000000..2328a00
+--- /dev/null
++++ b/apps/api/src/production/cleaning.entity.ts
+@@ -0,0 +1,14 @@
++import { Entity, PrimaryGeneratedColumn, Column, Index } from 'typeorm';
++
++@Entity('cleaning_processes')
++@Index(['tenantId'])
++export class CleaningProcess {
++  @PrimaryGeneratedColumn('uuid') declare id: string;
++  @Column({ type: 'uuid' }) declare tenantId: string;
++  @Column({ type: 'varchar', length: 120 }) declare name: string;
++  @Column({ type: 'uuid' }) declare vesselId: string;
++  @Column({ type: 'int' }) declare everyDays: number;
++  @Column({ type: 'text', default: '' }) declare instructions: string;
++  @Column({ type: 'timestamptz' }) declare nextDueAt: Date;
++  @Column({ type: 'jsonb', default: [] }) declare records: { at: string; by: string; notes: string }[];
++}
+diff --git a/apps/api/src/production/production.module.ts b/apps/api/src/production/production.module.ts
+index fcd086a..c30bdea 100644
+--- a/apps/api/src/production/production.module.ts
++++ b/apps/api/src/production/production.module.ts
+@@ -1,4 +1,5 @@
+ import { PlanController } from './plan.controller';
++import { CleaningController } from './cleaning.controller';
+ import { Module } from '@nestjs/common';
+ import { TypeOrmModule } from '@nestjs/typeorm';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+@@ -16,7 +17,7 @@ import { ProductionController } from './production.controller';
+     TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeSetting, BatchEvent, Batch, Vessel]),
+   ],
+   providers: [ProductionService, BeerXMLService],
+-  controllers: [BeerXMLController, ProductionController, PlanController],
++  controllers: [BeerXMLController, ProductionController, PlanController, CleaningController],
+   exports: [ProductionService, BeerXMLService],
+ })
+ export class ProductionModule {}
+diff --git a/apps/web/app/(app)/production/page.tsx b/apps/web/app/(app)/production/page.tsx
+index fb3b036..8c88f6e 100644
+--- a/apps/web/app/(app)/production/page.tsx
++++ b/apps/web/app/(app)/production/page.tsx
+@@ -3,6 +3,7 @@ import ReadingsTab from "@/components/ReadingsTab";
+ import { Suspense, useEffect, useState } from 'react';
+ import { useSearchParams } from 'next/navigation';
+ import VesselIcon from '@/components/production/VesselIcon';
++import Cleaning from '@/components/production/Cleaning';
+ import Planning from '@/components/production/Planning';
+ import ProductionHeader from '@/components/production/ProductionHeader';
+ import VesselsTable from '@/components/production/VesselsTable';
+@@ -408,6 +409,8 @@ function Production() {
+         </section>
+       )}
+ 
++      {tab === TABS[5] && <Cleaning vessels={vessels} />}
++
+       {tab === TABS[5] && (
+         <section className="bg-white rounded-xl shadow p-6">
+           <h2 className="text-lg font-semibold mb-4">CIP & maintenance</h2>
+diff --git a/apps/web/components/production/Cleaning.tsx b/apps/web/components/production/Cleaning.tsx
+new file mode 100644
+index 0000000..aff489a
+--- /dev/null
++++ b/apps/web/components/production/Cleaning.tsx
+@@ -0,0 +1,70 @@
++'use client';
++import { useCallback, useEffect, useState } from 'react';
++import { API } from '@/lib/api';
++
++type Process = { id: string; name: string; vesselId: string; everyDays: number; instructions: string; nextDueAt: string; records: { at: string; by: string; notes: string }[] };
++
++const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
++const EMPTY = { name: '', vesselId: '', everyDays: '7', instructions: '' };
++
++export default function Cleaning({ vessels }: { vessels: { id: string; name: string }[] }) {
++  const [list, setList] = useState<Process[] | null>(null);
++  const [form, setForm] = useState(EMPTY);
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++
++  const load = useCallback(() => fetch(`${API}/production/cleaning`, { headers: headers() })
++    .then((r) => (r.ok ? r.json() : Promise.reject()))
++    .then(setList)
++    .catch(() => setError('Nettoyage indisponible')), []);
++  useEffect(() => { load(); }, [load]);
++
++  async function post(path: string, body: object) {
++    setBusy(true); setError('');
++    const res = await fetch(`${API}/production/cleaning${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body) }).catch(() => null);
++    if (!res?.ok) setError(String((await res?.json().catch(() => null))?.message ?? 'Envoi impossible'));
++    await load(); setBusy(false);
++    return !!res?.ok;
++  }
++
++  return (
++    <section className="bg-white rounded-xl shadow p-6 mb-4 text-sm">
++      <h2 className="text-lg font-semibold mb-3">Processus de nettoyage</h2>
++      <details className="mb-4">
++        <summary className="cursor-pointer inline-block bg-[#16b364] text-white rounded px-3 py-2">+ Ajouter un processus</summary>
++        <div className="grid gap-2 max-w-md mt-3">
++          <input aria-label="Nom" placeholder="Nom (ex. CIP fermenteur)" className="border rounded p-2" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
++          <select aria-label="Cuve" className="border rounded p-2" value={form.vesselId} onChange={(e) => setForm({ ...form, vesselId: e.target.value })}>
++            <option value="">Cuve</option>
++            {vessels.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
++          </select>
++          <label>Tous les <input type="number" min="1" max="730" className="border rounded p-2 w-24" value={form.everyDays} onChange={(e) => setForm({ ...form, everyDays: e.target.value })} /> jours</label>
++          <textarea aria-label="Instructions" placeholder="Instructions" rows={4} className="border rounded p-2" value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
++          <button disabled={busy || !form.name || !form.vesselId} className="bg-denim text-white rounded px-3 py-2 disabled:opacity-50"
++            onClick={() => post('', { ...form, everyDays: Number(form.everyDays) }).then((ok) => ok && setForm(EMPTY))}>Enregistrer</button>
++        </div>
++      </details>
++      {error && <p className="text-red-600 mb-2">{error}</p>}
++      {list?.length === 0 && <p className="text-gray-400">Aucun processus.</p>}
++      {list?.map((p) => {
++        const due = new Date(p.nextDueAt) <= new Date();
++        return (
++          <div key={p.id} className="border-t py-3">
++            <div className="flex flex-wrap items-center gap-3">
++              <span className="font-medium">{p.name}</span>
++              <span>{vessels.find((v) => v.id === p.vesselId)?.name ?? '-'}</span>
++              <span className={`text-white text-xs rounded px-2 py-1 ${due ? 'bg-[#d08a14]' : 'bg-[#4a7c3f]'}`}>{due ? 'À faire' : `Prochain : ${new Date(p.nextDueAt).toLocaleDateString('fr-FR')}`}</span>
++              <button disabled={busy} className="ml-auto border rounded px-2 py-1 disabled:opacity-50"
++                onClick={() => { const notes = window.prompt(`Marquer « ${p.name} » comme réalisé. Observations (facultatif) :`); if (notes !== null) post(`/${p.id}/records`, { notes }); }}>Marquer réalisé</button>
++            </div>
++            <details className="mt-1">
++              <summary className="cursor-pointer text-gray-500">Instructions et historique ({p.records.length})</summary>
++              <p className="whitespace-pre-wrap my-2">{p.instructions || 'Aucune instruction.'}</p>
++              <ul>{p.records.map((r) => <li key={r.at}>{new Date(r.at).toLocaleString('fr-FR')} · {r.by}{r.notes && ` · ${r.notes}`}</li>)}</ul>
++            </details>
++          </div>
++        );
++      })}
++    </section>
++  );
++}
