@@ -5,15 +5,19 @@ import {
   Body,
   Param,
   Query,
+  UseGuards,
   UseInterceptors,
   ClassSerializerInterceptor,
 } from '@nestjs/common';
+import { AuthGuard } from '../common/guards/auth.guard';
+import { Tenant } from '../common/decorators/tenant.decorator';
 import { BatchCostService } from './batch-cost.service';
 import { TaxEngineService } from './tax-engine.service';
 import { DutyEngineService } from './duty-engine.service';
 import { ProfitabilityService } from './profitability.service';
 
 @Controller('finance')
+@UseGuards(AuthGuard)
 @UseInterceptors(ClassSerializerInterceptor)
 export class FinanceController {
   constructor(
@@ -23,31 +27,33 @@ export class FinanceController {
     private readonly profitabilityService: ProfitabilityService,
   ) {}
 
-  @Get('batch-cost/:lotId')
-  getCostPerUnit(@Param('lotId') lotId: string) {
-    const cost = this.batchCostService.getCostPerUnit(lotId);
-    return { lotId, costPerUnit: cost, calculatedAt: new Date() };
+  // --- Coûts de production (persistés, calculés depuis le stock réel) ---
+  @Get('batch-costs')
+  listCosts(@Tenant() tenantId: string) {
+    return this.batchCostService.listCosts(tenantId);
   }
 
-  @Post('batch-cost')
-  recordLot(@Body() body: { lotId: string; totalCost: number; totalQuantity: number }) {
-    const { lotId, totalCost, totalQuantity } = body;
-    this.batchCostService.recordLot(lotId, totalCost, totalQuantity);
-    return { message: 'Lot recorded successfully', lotId, totalCost, totalQuantity };
+  @Get('batch-costs/:batchId')
+  async getCost(@Tenant() tenantId: string, @Param('batchId') batchId: string) {
+    return this.batchCostService.getCost(tenantId, batchId);
   }
 
-  @Get('batch-cost')
-  getAllLots() {
-    const lots = this.batchCostService.getAllLots();
-    const summary = lots.size ? this.batchCostService.calculateOverallAverage() : 0;
-    return { lotCount: lots.size, overallAverageCost: summary, lots: Array.from(lots.values()).map(lot => ({
-      lotId: lot.lotId,
-      totalCost: lot.totalCost,
-      totalQuantity: lot.totalQuantity,
-      costPerUnit: this.batchCostService.calculateCostPerUnit(lot.lotId),
-    })) };
+  @Post('batch-costs/:batchId/compute')
+  computeCost(@Tenant() tenantId: string, @Param('batchId') batchId: string) {
+    return this.batchCostService.computeForBatch(tenantId, batchId);
   }
 
+  @Post('valuation-snapshot')
+  createSnapshot(@Tenant() tenantId: string) {
+    return this.batchCostService.createValuationSnapshot(tenantId);
+  }
+
+  @Get('valuation-snapshots')
+  listSnapshots(@Tenant() tenantId: string) {
+    return this.batchCostService.listSnapshots(tenantId);
+  }
+
+  // --- TVA ---
   @Get('tax-rates/french')
   getFrenchTaxRates(@Query('category') category?: 'standard' | 'reduced' | 'super-reduced' | 'zero') {
     const rates = this.taxEngineService.getFrenchVatRates();
@@ -66,6 +72,7 @@ export class FinanceController {
     return { amount, countryCode, category: category || 'standard', vatAmount, totalWithVat };
   }
 
+  // --- Droits d'accise ---
   @Get('duty-rates/:jurisdiction')
   getDutyRates(@Param('jurisdiction') jurisdiction: string, @Query('category') category?: 'alcohol' | 'consumption') {
     const rate = this.dutyEngineService.getDutyRate(jurisdiction, "standard", category);
@@ -81,6 +88,7 @@ export class FinanceController {
     return { hectoliters, alcoholByVolume, jurisdiction, category: category || 'consumption', dutyAmount };
   }
 
+  // --- Rentabilité ---
   @Get('profitability/:productId')
   getProfitability(
     @Param('productId') productId: string,
