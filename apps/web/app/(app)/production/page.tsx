@@ -2,6 +2,7 @@
 import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import VesselIcon from '@/components/production/VesselIcon';
 import ProductionHeader from '@/components/production/ProductionHeader';
 import VesselsTable from '@/components/production/VesselsTable';
 import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
@@ -209,25 +210,18 @@ function Production() {
                   <h3 className="text-sm font-medium text-gray-500 mb-2">{title}</h3>
                   <div className="flex flex-wrap gap-3">
                     {list.map((v) => {
-                      const [label, cls] = VESSEL_STATUS[v.status] ?? [v.status, 'bg-gray-400'];
+                      const [label] = VESSEL_STATUS[v.status] ?? [v.status];
+                      const current = batchOf(v);
+                      const volume = current ? Number((current as any).actualVolume ?? current.plannedVolume) : 0;
+                      const known = !current || (volume > 0 && Number(v.capacity) > 0);
+                      const fill = known ? volume / Number(v.capacity) || 0 : null;
+                      const text = `${v.name}, ${label}${current ? `, ${current.name}` : ''}, capacité ${Number(v.capacity)} ${v.capacityUnit}`;
                       return (
-                        <button key={v.id} onClick={() => setSelected(v)}
-                          className={`w-36 text-left rounded-xl border p-3 hover:shadow ${selected?.id === v.id ? 'ring-2 ring-denim' : ''}`}>
-                          <div className="font-semibold">{v.name}</div>
-                          <div className="text-xs text-gray-500 mb-2">{Number(v.capacity)} {v.capacityUnit}</div>
-                          {(() => {
-                            const b = batchOf(v);
-                            if (!b) return null;
-                            const pct = b.plannedVolume ? Math.min(100, Math.round((Number(b.plannedVolume) / Number(v.capacity)) * 100)) : null;
-                            return (
-                              <div className="text-xs mb-2">
-                                <div className="font-medium truncate">{b.name}</div>
-                                {pct != null && <div className="h-1.5 bg-gray-200 rounded mt-1"><div className="h-1.5 bg-[#d08a14] rounded" style={{ width: `${pct}%` }} /></div>}
-                                {pct != null && <div className="text-gray-500">{pct} % (volume prévu)</div>}
-                              </div>
-                            );
-                          })()}
-                          <Pill cls={cls}>{label}</Pill>
+                        <button key={v.id} onClick={() => setSelected(v)} title={text} aria-label={text} aria-pressed={selected?.id === v.id}
+                          className={`flex flex-col items-center rounded-lg p-2 hover:bg-gray-50 ${selected?.id === v.id ? 'ring-2 ring-denim' : ''}`}>
+                          <VesselIcon id={v.id} type={v.type} fill={fill} />
+                          <span className="mt-1 rounded-full bg-[#4a66a0] text-white text-xs font-semibold px-3 py-0.5">{v.name}</span>
+                          {v.status !== 'available' && v.status !== 'occupied' && <span className="text-xs text-[#c0392b]">{label}</span>}
                         </button>
                       );
                     })}
@@ -239,6 +233,7 @@ function Production() {
             {selected && (
               <div className="border-t pt-4 text-sm">
                 <b>{selected.name}</b> — capacité {Number(selected.capacity)} {selected.capacityUnit}, statut : {(VESSEL_STATUS[selected.status] ?? [selected.status])[0]}
+                {batchOf(selected) && <a href={`/brew-sheet/${batchOf(selected)!.id}`} className="ml-3 underline">Ouvrir {batchOf(selected)!.name}</a>}
               </div>
             )}
           </section>
@@ -301,7 +296,7 @@ function Production() {
         </>
       )}
 
-      {tab === TABS[2] && <ReadingsTab batches={batches} onSaved={load} />}
+      {tab === TABS[2] && <ReadingsTab batches={batches} vessels={vessels} onSaved={load} />}
 
       {tab === TABS[3] && (
         <section className="bg-white rounded-xl shadow p-6">

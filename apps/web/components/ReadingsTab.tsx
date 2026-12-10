@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { API } from '@/lib/api';
 
 type Reading = { type: 'density' | 'ph' | 'temperature' | 'pressure' | 'adjonctions' | 'dry_hop' | 'diacetyle'; value: number; unit: string; takenAt: string; pressure?: string; adjonctions?: string; dry_hop?: string; diacetyle?: string };
-type Batch = { id: string; name: string; status: string; readings: Reading[] };
+type Batch = { id: string; name: string; status: string; readings: Reading[]; vesselId?: string | null; startedAt?: string | null };
 
 const KINDS: { type: Reading['type']; label: string; unit: string }[] = [
   { type: 'density', label: 'SG', unit: 'SG' },
@@ -41,7 +41,7 @@ function userEmail(): string {
   } catch { return 'inconnu'; }
 }
 
-function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved: () => void }) {
+function Tile({ batch, kinds, vessel, onSaved }: { batch: Batch; kinds: Kind[]; vessel?: string; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -105,25 +105,29 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
   }
 
   return (
-    <div className="bg-white rounded-xl shadow p-5">
-      <div className="flex items-start justify-between mb-2">
-        <div>
-          <div className="font-semibold">{batch.name}</div>
-          <div className="text-xs text-gray-500">{batch.status === 'brewing' ? 'Brassage' : 'Fermentation'}{last ? ` · dernière SG ${last.value}` : ''}</div>
-        </div>
-        <span className={`${cls} text-white text-xs font-medium rounded-full px-3 py-1`}>{label}</span>
+    <div className={`bg-white rounded border shadow-sm p-4 ${missing.length ? 'border-[#f0953c]' : ''}`}>
+      <div className="flex items-center justify-between border-b pb-2 mb-2">
+        <span className="font-semibold">{vessel ?? 'Sans cuve'}</span>
+        <span className={`${cls} text-white text-xs font-bold rounded px-2 py-1`}>{label}</span>
       </div>
-      <p className="text-sm text-gray-600 mb-2">{required.length} relevé(s) attendu(s) aujourd'hui{required.length > 0 && ` (${required.map((k) => k.label).join(', ')})`}</p>
-      <div className="flex flex-wrap gap-3 text-sm mb-2">
-        {kinds.map((k) => (
-          <span key={k.type} className={doneTypes.has(k.type) ? 'text-[#4a7c3f]' : 'text-gray-400'}>
-            {doneTypes.has(k.type) ? '✓' : '○'} {k.label}
-          </span>
-        ))}
+      <div className="text-sm space-y-1 mb-3">
+        <p>
+          {batch.name}
+          <a href={`/brew-sheet/${batch.id}`} className="ml-2 bg-gray-200 rounded px-2 py-0.5 text-xs">Voir</a>
+        </p>
+        {batch.startedAt && <p className="text-gray-600">{Math.max(0, Math.floor((Date.now() - new Date(batch.startedAt).getTime()) / 86400000))} jour(s) depuis le démarrage</p>}
+        <p><span className="bg-[#364152] text-white text-xs font-semibold rounded px-2 py-0.5">Relevés quotidiens</span></p>
+        <p className="text-gray-600">Chaque jour, {missing.length} relevé(s) à faire aujourd’hui</p>
+        <p className="flex flex-wrap gap-2">
+          {required.map((k) => (
+            <span key={k.type} title={k.label} role="img" aria-label={`${k.label} : ${doneTypes.has(k.type) ? 'fait' : 'manquant'}`}
+              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs ${doneTypes.has(k.type) ? 'border-[#16b364] text-[#16b364]' : 'border-[#e5484d] text-[#e5484d]'}`}>
+              {doneTypes.has(k.type) ? '✓' : '✕'}
+            </span>
+          ))}
+        </p>
       </div>
-      {missing.length > 0 && <p className="text-xs text-[#d08a14] mb-3">Encore nécessaire : {missing.map((k) => k.label).join(', ')}</p>}
-
-      <button onClick={() => setOpen(true)} className="bg-denim text-white rounded px-3 py-2 text-sm">Saisir le relevé</button>
+      <button onClick={() => setOpen(true)} className="w-full bg-[#16b364] text-white font-semibold rounded px-3 py-2 text-sm">+ Saisir un relevé</button>
       {open && (
         <dialog ref={dialog} aria-label={`Relevé ${batch.name}`} onCancel={(e) => { e.preventDefault(); close(); }}
           className="rounded-xl shadow p-5 w-full max-w-md space-y-2 backdrop:bg-black/40">
@@ -143,7 +147,7 @@ function Tile({ batch, kinds, onSaved }: { batch: Batch; kinds: Kind[]; onSaved:
   );
 }
 
-export default function ReadingsTab({ batches, onSaved }: { batches: Batch[]; onSaved: () => void }) {
+export default function ReadingsTab({ batches, vessels, onSaved }: { batches: Batch[]; vessels: { id: string; name: string }[]; onSaved: () => void }) {
   const active = batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting');
   const [defs, setDefs] = useState(DEFAULT_DEFS);
   const [ready, setReady] = useState(false);
@@ -174,8 +178,9 @@ export default function ReadingsTab({ batches, onSaved }: { batches: Batch[]; on
   return (
     <>
       {message && <p className="text-red-600 text-sm mb-3">{message}</p>}
+      <h2 className="text-lg font-semibold mb-2">Relevés des brassins</h2>
       <details className="bg-white rounded-xl shadow p-4 mb-4 text-sm">
-        <summary className="cursor-pointer font-semibold">Configurer les relevés</summary>
+        <summary className="cursor-pointer font-semibold">⚙ Réglages des relevés</summary>
         {KINDS.map((k) => {
           const d = defs.find((x) => x.type === k.type)!;
           return (
@@ -187,7 +192,7 @@ export default function ReadingsTab({ batches, onSaved }: { batches: Batch[]; on
           );
         })}
       </details>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{active.map((b) => <Tile key={b.id} batch={b} kinds={kinds} onSaved={onSaved} />)}</div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{active.map((b) => <Tile key={b.id} batch={b} vessel={vessels.find((v) => v.id === b.vesselId)?.name} kinds={kinds} onSaved={onSaved} />)}</div>
     </>
   );
 }
