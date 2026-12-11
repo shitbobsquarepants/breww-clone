@@ -73,7 +73,7 @@ export class BatchCostService {
 
   async getCost(tenantId: string, batchId: string) {
     const row = await this.costs.findOne({ where: { batchId, tenantId } });
-    if (!row) throw new NotFoundException('Batch cost not found — lance un calcul d'abord');
+    if (!row) throw new NotFoundException("Batch cost not found — lance un calcul d'abord");
     return row;
   }
 

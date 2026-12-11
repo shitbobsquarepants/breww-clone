@@ -1,0 +1,219 @@
+diff --git a/apps/api/src/finance/batch-cost.service.ts b/apps/api/src/finance/batch-cost.service.ts
+index 591775f..0488550 100644
+--- a/apps/api/src/finance/batch-cost.service.ts
++++ b/apps/api/src/finance/batch-cost.service.ts
+@@ -73,7 +73,7 @@ export class BatchCostService {
+ 
+   async getCost(tenantId: string, batchId: string) {
+     const row = await this.costs.findOne({ where: { batchId, tenantId } });
+-    if (!row) throw new NotFoundException('Batch cost not found — lance un calcul d'abord');
++    if (!row) throw new NotFoundException("Batch cost not found — lance un calcul d'abord");
+     return row;
+   }
+ 
+diff --git a/apps/web/app/(app)/production/schedule/page.tsx b/apps/web/app/(app)/production/schedule/page.tsx
+index 34227bb..76e577f 100644
+--- a/apps/web/app/(app)/production/schedule/page.tsx
++++ b/apps/web/app/(app)/production/schedule/page.tsx
+@@ -8,28 +8,44 @@ type Batch = { id: string; name: string; status: string; vesselId: string | null
+ type Plan = { id: string; batchId: string; vesselId: string | null; plannedAt: string; status: string };
+ type Bar = { key: string; batchId: string; label: string; from: number; to: number; color: string };
+ 
+-const GROUPS: [string, string[]][] = [['Brassage', ['mash_tun', 'brew_kettle']], ['Cuves primaires', ['fermenter']], ['Cuves secondaires', ['brite_tank', 'storage']]];
++const GROUPS: [string, string[]][] = [['Systèmes de brassage', ['mash_tun', 'brew_kettle']], ['Cuves primaires', ['fermenter']], ['Cuves secondaires', ['brite_tank', 'storage']]];
+ const DAY = 86400000;
+ const W = 34;
+ 
+ export default function Schedule() {
+   const [data, setData] = useState<{ vessels: Vessel[]; batches: Batch[]; plans: Plan[] } | null>(null);
+   const [error, setError] = useState('');
+-  const [days, setDays] = useState(30);
+-  const [offset, setOffset] = useState(-7);
++  const [view, setView] = useState('60');
++  const [offset, setOffset] = useState(-2);
++  const [tab, setTab] = useState<'brewery' | 'packagings'>('brewery');
++  const [closed, setClosed] = useState<string[]>([]);
++  const [packagings, setPackagings] = useState<Plan[]>([]);
+ 
+   useEffect(() => {
+     const get = (path: string) => fetch(`${API}/production/${path}`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('token')}` } })
+       .then((r) => (r.ok ? r.json() : Promise.reject()));
+-    Promise.all([get('vessels'), get('batches'), get('plans?kind=transfer')])
+-      .then(([vessels, batches, plans]) => setData({ vessels, batches, plans }))
++    Promise.all([get('vessels'), get('batches'), get('plans?kind=transfer'), get('plans?kind=packaging')])
++      .then(([vessels, batches, plans, packs]) => { setData({ vessels, batches, plans }); setPackagings(packs); })
+       .catch(() => setError('Planning indisponible'));
+   }, []);
+ 
+-  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() + offset);
++  // Month et Year partent du début de la période ; les autres vues suivent le décalage en jours
++  const start = new Date(); start.setHours(0, 0, 0, 0);
++  const now = start.getTime();
++  let days = Number(view);
++  if (view === 'month') {
++    start.setDate(1); start.setMonth(start.getMonth() + offset);
++    days = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
++  } else if (view === 'year') {
++    start.setMonth(0, 1); start.setFullYear(start.getFullYear() + offset);
++    days = Math.round((new Date(start.getFullYear() + 1, 0, 1).getTime() - start.getTime()) / DAY);
++  } else start.setDate(start.getDate() + offset);
+   const dates = Array.from({ length: days }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
+   const index = (iso: string) => { const d = new Date(iso); d.setHours(0, 0, 0, 0); return Math.round((d.getTime() - start.getTime()) / DAY); };
+-  const today = -offset;
++  const today = Math.round((now - start.getTime()) / DAY);
++  const calendar = view === 'month' || view === 'year';
++  const choose = (v: string) => { setView(v); setOffset(v === 'month' || v === 'year' ? 0 : -2); };
++  const shift = (way: number) => setOffset(offset + way * (calendar ? 1 : days / 2));
+ 
+   // Barres : occupation réelle jusqu'à aujourd'hui, puis transferts et brassages planifiés (1 jour)
+   function bars(vesselId: string | null): Bar[] {
+@@ -37,10 +53,10 @@ export default function Schedule() {
+     const list: Bar[] = [];
+     for (const b of data.batches) {
+       if (b.vesselId === vesselId && b.startedAt && (b.status === 'brewing' || b.status === 'fermenting')) {
+-        list.push({ key: b.id, batchId: b.id, label: b.name, from: index(b.startedAt), to: today, color: 'bg-[#7c5cd6]' });
++        list.push({ key: b.id, batchId: b.id, label: b.name, from: index(b.startedAt), to: today, color: b.status === 'brewing' ? 'bg-[#5a9467]' : 'bg-[#d4a94a]' });
+       }
+       if (!vesselId && b.status === 'planned' && b.plannedStartAt) {
+-        list.push({ key: b.id, batchId: b.id, label: b.name, from: index(b.plannedStartAt), to: index(b.plannedStartAt), color: 'bg-gray-500' });
++        list.push({ key: b.id, batchId: b.id, label: b.name, from: index(b.plannedStartAt), to: index(b.plannedStartAt), color: 'bg-[#8e4148]' });
+       }
+     }
+     for (const p of data.plans) {
+@@ -55,7 +71,8 @@ export default function Schedule() {
+     <div key={key} className="flex border-b h-9">
+       <div className="w-44 shrink-0 sticky left-0 bg-white border-r px-3 flex items-center z-10">{label}</div>
+       <div className="relative flex">
+-        {dates.map((d, i) => <div key={i} style={{ width: W }} className={`border-r ${i === today ? 'bg-orange-100' : d.getDay() % 6 === 0 ? 'bg-gray-100' : ''}`} />)}
++        {dates.map((d, i) => <div key={i} style={{ width: W }} className={`border-r ${d.getDay() % 6 === 0 ? 'bg-gray-100' : ''}`} />)}
++        {today >= 0 && today < days && <div aria-hidden className="absolute inset-y-0 w-px bg-red-500" style={{ left: today * W + W / 2 }} />}
+         {bars(vesselId).map((b) => {
+           const from = Math.max(0, b.from), to = Math.min(days - 1, b.to);
+           return (
+@@ -70,21 +87,50 @@ export default function Schedule() {
+   const BTN = 'bg-gray-200 rounded px-3 py-2';
+   return (
+     <main className="p-8 text-sm">
+-      <p className="text-gray-500"><Link href="/production">Production</Link> › Planning</p>
+-      <h1 className="text-2xl font-bold mb-3">Planning des brassins</h1>
+-      <div className="flex flex-wrap gap-2 mb-3">
+-        <button className={BTN} onClick={() => setOffset(-7)}>Aujourd’hui</button>
+-        <button className={BTN} aria-label="Période précédente" onClick={() => setOffset(offset - days / 2)}>‹</button>
+-        <button className={BTN} aria-label="Période suivante" onClick={() => setOffset(offset + days / 2)}>›</button>
+-        {[30, 60].map((n) => <button key={n} aria-pressed={days === n} className={`${BTN} ${days === n ? 'font-bold' : ''}`} onClick={() => setDays(n)}>{n} jours</button>)}
++      <div className="flex flex-wrap items-center gap-2 mb-4">
++        <div className="mr-auto">
++          <h1 className="text-2xl font-bold">Planning des brassins</h1>
++          <p className="text-gray-500"><Link href="/dashboard">Tableau de bord</Link> › <Link href="/production">Production</Link> › Planning</p>
++        </div>
++        <Link href="/production?tab=batches" className={BTN}>Tous les brassins</Link>
++        <Link href="/brew-sheet" className="bg-[#16b364] text-white rounded px-3 py-2">+ Nouveau brassin</Link>
++        <button disabled title="Bientôt disponible" className={`${BTN} text-gray-400`}>Ajouter une note</button>
++      </div>
++      <div role="tablist" className="flex gap-6 border-b mb-4">
++        {([['brewery', 'Brasserie'], ['packagings', 'Conditionnements prévus']] as const).map(([k, l]) => (
++          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`pb-2 ${tab === k ? 'border-b-2 border-denim font-semibold' : 'text-gray-500'}`}>{l}</button>
++        ))}
+       </div>
++      {tab === 'brewery' && (
++        <div className="flex flex-wrap items-center gap-2 mb-3">
++          <button className={BTN} onClick={() => setOffset(calendar ? 0 : -2)}>Aujourd’hui</button>
++          <button className={BTN} aria-label="Période précédente" onClick={() => shift(-1)}>‹</button>
++          <button className={BTN} aria-label="Période suivante" onClick={() => shift(1)}>›</button>
++          <h2 className="text-xl font-bold mx-auto">
++            {start.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })} – {dates[days - 1].toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}
++          </h2>
++          {[['30', '30 jours'], ['60', '60 jours'], ['120', '120 jours'], ['month', 'Mois'], ['year', 'Année']].map(([v, l]) => (
++            <button key={v} aria-pressed={view === v} className={`${BTN} ${view === v ? 'font-bold' : ''}`} onClick={() => choose(v)}>{l}</button>
++          ))}
++        </div>
++      )}
++      {tab === 'packagings' && (
++        <div className="bg-white border rounded p-4">
++          {packagings.length === 0 && <p className="text-gray-400">Aucun conditionnement prévu.</p>}
++          {packagings.map((p) => (
++            <p key={p.id} className="border-b py-2">
++              {new Date(p.plannedAt).toLocaleString('fr-FR')} · {data?.batches.find((x) => x.id === p.batchId)?.name} · {p.status === 'done' ? 'Terminé' : 'Prévu'}
++            </p>
++          ))}
++        </div>
++      )}
+       {error && <p className="text-red-600">{error}</p>}
+       {!data && !error && <p>Chargement…</p>}
+-      {data && (
++      {data && tab === 'brewery' && (
+         <div className="bg-white border rounded overflow-x-auto">
+           <div className="w-max">
+             <div className="flex border-b">
+-              <div className="w-44 shrink-0 sticky left-0 bg-white border-r px-3 py-2 font-semibold">Cuves</div>
++              <div className="w-44 shrink-0 sticky left-0 bg-white border-r px-3 py-2 font-semibold">Équipement</div>
+               {dates.map((d, i) => (
+                 <div key={i} style={{ width: W }} className="border-r text-center">
+                   <div className="text-[10px] text-gray-500">{i === 0 || d.getDate() === 1 ? d.toLocaleDateString('fr-FR', { month: 'short' }) : '\u00a0'}</div>
+@@ -94,8 +140,9 @@ export default function Schedule() {
+             </div>
+             {GROUPS.map(([title, types]) => (
+               <Fragment key={title}>
+-                <div className="bg-gray-100 border-b px-3 py-1 font-semibold">{title}</div>
+-                {data.vessels.filter((v) => types.includes(v.type)).map((v) => row(v.id, `${v.name} (${Number(v.capacity)} ${v.capacityUnit})`, v.id))}
++                <button aria-expanded={!closed.includes(title)} onClick={() => setClosed(closed.includes(title) ? closed.filter((c) => c !== title) : [...closed, title])}
++                  className="block w-full text-left bg-gray-100 border-b px-3 py-1 font-semibold">{closed.includes(title) ? '⊞' : '⊟'} {title}</button>
++                {!closed.includes(title) && data.vessels.filter((v) => types.includes(v.type)).map((v) => row(v.id, `${v.name} (${Number(v.capacity)} ${v.capacityUnit})`, v.id))}
+               </Fragment>
+             ))}
+             <div className="bg-gray-100 border-b px-3 py-1 font-semibold">Sans cuve</div>
+diff --git a/apps/web/components/production/ProductionHeader.tsx b/apps/web/components/production/ProductionHeader.tsx
+index 9cd9be7..6877267 100644
+--- a/apps/web/components/production/ProductionHeader.tsx
++++ b/apps/web/components/production/ProductionHeader.tsx
+@@ -2,12 +2,37 @@ import Link from 'next/link';
+ 
+ const BTN = 'bg-gray-200 rounded px-4 py-2 cursor-pointer list-none';
+ 
+-function Menu({ label, className, items }: { label: string; className: string; items: [string, string][] }) {
++// [libellé, lien] ; sans lien, la fonction n'existe pas encore ; null = séparateur
++type Item = [string, string?] | null;
++
++const VIEW: Item[] = [
++  ['Tâches de production'], ['Brassins de bière', '/production?tab=batches'], ['Bières', '/recipes'], ['Recettes', '/recipes'], null,
++  ['Cuves', '/production?tab=batches'], ['Tous les équipements'], ['Nettoyage & maintenance', '/production?tab=cleaning'], ['Résumé des actions sur les brassins'], null,
++  ['Palettes'], ['Contrats houblon'], ['Brasseurs à façon'], ['Conditionneurs tiers'], ['Conditionnements externes'], null,
++  ['Lots de levure / ingrédients'], ['Brassins de service'], ['Libérations d’enfûtage différées'], null,
++  ['Réglages de production', '/recipes/settings'],
++];
++
++const ACTIONS: Item[] = [
++  ['Nouveau brassin', '/brew-sheet'], ['Vérification du stock avant brassage'], null,
++  ['Conditionner', '/production?tab=packaging'], ['Envoyer en conditionnement externe'], ['Réceptionner un conditionnement externe'], null,
++  ['Transférer', '/production?tab=transfers'], ['Vider une cuve'], ['Ajouter ou retirer du volume', '/production?tab=batches'], ['Déplacer des cuves transportables'], null,
++  ['Extraire levure / ingrédient d’une cuve'], null,
++  ['Modifier le plan au sol'],
++];
++
++function Menu({ label, className, items }: { label: string; className: string; items: Item[] }) {
+   return (
+     <details className="relative">
+       <summary className={className}>{label} ▾</summary>
+-      <div className="absolute right-0 mt-1 w-52 bg-white shadow rounded border z-10">
+-        {items.map(([text, href]) => <Link key={text} href={href} className="block px-4 py-2 hover:bg-gray-100">{text}</Link>)}
++      <div className="absolute right-0 mt-1 w-80 max-h-[70vh] overflow-y-auto bg-white shadow-lg rounded border z-20">
++        {items.map((item, i) => {
++          if (!item) return <hr key={i} />;
++          const [text, href] = item;
++          return href
++            ? <Link key={text} href={href} className="block px-4 py-2 hover:bg-gray-100">{text}</Link>
++            : <span key={text} aria-disabled className="flex justify-between px-4 py-2 text-gray-400">{text}<small>bientôt</small></span>;
++        })}
+       </div>
+     </details>
+   );
+@@ -22,7 +47,8 @@ export default function ProductionHeader() {
+       </div>
+       <Menu label="+ Ajouter" className="bg-[#16b364] text-white rounded px-4 py-2 cursor-pointer list-none" items={[['Brassin', '/brew-sheet'], ['Recette', '/recipes'], ['Relevé', '/production?tab=readings']]} />
+       <Link href="/production/schedule" className={BTN}>Planning des brassins</Link>
+-      <Menu label="Actions" className={BTN} items={[['Transférer', '/production?tab=transfers'], ['Conditionner', '/production?tab=packaging'], ['Nettoyage', '/production?tab=cleaning']]} />
++      <Menu label="Vue" className={BTN} items={VIEW} />
++      <Menu label="Actions" className={BTN} items={ACTIONS} />
+     </header>
+   );
+ }
