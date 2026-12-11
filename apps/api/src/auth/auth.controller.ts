@@ -24,6 +24,14 @@ export class AuthController {
     return this.authService.login(req.user);
   }
 
+  @Post("register")
+  @AllowAnon()
+  async register(
+    @Body() body: { email: string; password: string; tenantName: string },
+  ) {
+    return this.authService.register(body.email, body.password, body.tenantName);
+  }
+
   @Post("refresh")
   @AllowAnon()
   async refresh(@Body() body: { refreshToken: string }) {

@@ -33,6 +33,32 @@ export class AuthService {
     return user;
   }
 
+  async register(email: string, password: string, tenantName: string) {
+    const existing = await this.userRepo.findOne({ where: { email } });
+    if (existing) throw new ConflictException("Cet email est déjà utilisé");
+
+    // Utiliser le premier tenant existant ou en créer un nouveau
+    let tenant = await this.tenantsService.findAll().then((ts) => ts[0]);
+    if (!tenant) {
+      const result = await this.tenantsService.createTenant({
+        name: tenantName,
+        ownerEmail: email,
+        ownerPassword: password,
+      });
+      return result.owner;
+    }
+
+    const user = this.userRepo.create({
+      email,
+      passwordHash: await bcrypt.hash(password, 12),
+      tenantId: tenant.id,
+      role: "owner",
+      isActive: true,
+      emailVerified: true,
+    });
+    return this.userRepo.save(user);
+  }
+
   async login(user: TenantUser) {
     const payload = {
       tenantId: user.tenantId,
