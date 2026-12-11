@@ -8,7 +8,7 @@ type Item = [string, string?] | null;
 
 const VIEW: Item[] = [
   ['Tâches de production'], ['Brassins de bière', '/production?tab=batches'], ['Bières', '/recipes'], ['Recettes', '/recipes'], null,
-  ['Cuves', '/production/vessels'], ['Tous les équipements'], ['Nettoyage & maintenance', '/production?tab=cleaning'], ['Résumé des actions sur les brassins'], null,
+  ['Cuves', '/production?tab=vessels'], ['Tous les équipements'], ['Nettoyage & maintenance', '/production?tab=cleaning'], ['Résumé des actions sur les brassins'], null,
   ['Palettes'], ['Contrats houblon'], ['Brasseurs à façon'], ['Conditionneurs tiers'], ['Conditionnements externes'], null,
   ['Lots de levure / ingrédients'], ['Brassins de service'], ['Libérations d’enfûtage différées'], null,
   ['Réglages de production', '/recipes/settings'],
