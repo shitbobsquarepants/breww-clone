@@ -1,5 +1,6 @@
 'use client';
 import ReadingsTab from "@/components/ReadingsTab";
+import Link from "next/link";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import VesselDrawer from '@/components/production/VesselDrawer';
@@ -10,6 +11,7 @@ import Planning from '@/components/production/Planning';
 import ProductionHeader from '@/components/production/ProductionHeader';
 import VesselsTable from '@/components/production/VesselsTable';
 import ProductionTabs, { TABS, TAB_KEYS } from '@/components/production/ProductionTabs';
+import CreateVesselModal from '@/components/production/CreateVesselModal';
 
 import { API } from '@/lib/api';
 
@@ -58,6 +60,7 @@ function Production() {
   const [error, setError] = useState('');
   const [alerts, setAlerts] = useState<any[]>([]);
   const [alertsLoading, setAlertsLoading] = useState(false);
+  const [showCreateVessel, setShowCreateVessel] = useState(false);
 
   const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
 
@@ -212,7 +215,8 @@ function Production() {
           <section className="bg-white rounded-xl shadow p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold">Visualisation des cuves</h2>
-              {!Array.isArray(vessels) || vessels.length === 0 ? <button onClick={seedVessels} className="bg-denim text-white rounded px-3 py-1 text-sm">Ajouter des cuves de démo</button> : null}
+
+
             </div>
             {GROUPS.map(([title, types]) => {
               const list = Array.isArray(vessels) ? vessels.filter((v) => types.includes(v.type)) : [];
