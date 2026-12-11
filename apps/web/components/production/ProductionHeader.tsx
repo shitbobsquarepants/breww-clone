@@ -16,7 +16,7 @@ const VIEW: Item[] = [
 const ACTIONS: Item[] = [
   ['Nouveau brassin', '/brew-sheet'], ['Vérification du stock avant brassage'], null,
   ['Conditionner', '/production?tab=packaging'], ['Envoyer en conditionnement externe'], ['Réceptionner un conditionnement externe'], null,
-  ['Transférer', '/production?tab=transfers'], ['Vider une cuve'], ['Ajouter ou retirer du volume', '/production?tab=batches'], ['Déplacer des cuves transportables'], null,
+  ['Transférer', '/production?tab=transfers'], ['Vider une cuve'], ['Ajouter ou retirer du volume', '/production/volume'], ['Déplacer des cuves transportables'], null,
   ['Extraire levure / ingrédient d’une cuve'], null,
   ['Modifier le plan au sol'],
 ];

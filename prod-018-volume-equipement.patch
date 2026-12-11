@@ -1,0 +1,437 @@
+diff --git a/apps/api/src/production/dto/volume-adjustment.dto.ts b/apps/api/src/production/dto/volume-adjustment.dto.ts
+index 87e7710..a495c83 100644
+--- a/apps/api/src/production/dto/volume-adjustment.dto.ts
++++ b/apps/api/src/production/dto/volume-adjustment.dto.ts
+@@ -1,7 +1,15 @@
+-import { IsIn, IsNotEmpty, IsNumber, IsPositive, IsString, MaxLength } from 'class-validator';
++import { Type } from 'class-transformer';
++import { IsArray, IsDateString, IsIn, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
++
++export class StockUseDto {
++  @IsUUID() stockItemId!: string;
++  @IsNumber() @IsPositive() quantity!: number;
++}
+ 
+ export class VolumeAdjustmentDto {
+   @IsIn(['add', 'reduce']) adjustmentType!: 'add' | 'reduce';
+   @IsNumber() @IsPositive() amount!: number;
+-  @IsString() @IsNotEmpty() @MaxLength(300) reason!: string;
++  @IsOptional() @IsString() @MaxLength(300) reason?: string;
++  @IsOptional() @IsDateString() doneAt?: string;
++  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => StockUseDto) stockItems?: StockUseDto[];
+ }
+diff --git a/apps/api/src/production/production.module.ts b/apps/api/src/production/production.module.ts
+index c30bdea..7819ab3 100644
+--- a/apps/api/src/production/production.module.ts
++++ b/apps/api/src/production/production.module.ts
+@@ -1,5 +1,6 @@
+ import { PlanController } from './plan.controller';
+ import { CleaningController } from './cleaning.controller';
++import { VesselController } from './vessel.controller';
+ import { Module } from '@nestjs/common';
+ import { TypeOrmModule } from '@nestjs/typeorm';
+ import { Recipe, RecipeVersion, Batch, Vessel } from './recipe.entity';
+@@ -17,7 +18,7 @@ import { ProductionController } from './production.controller';
+     TypeOrmModule.forFeature([Recipe, RecipeVersion, RecipeSetting, BatchEvent, Batch, Vessel]),
+   ],
+   providers: [ProductionService, BeerXMLService],
+-  controllers: [BeerXMLController, ProductionController, PlanController, CleaningController],
++  controllers: [BeerXMLController, ProductionController, PlanController, CleaningController, VesselController],
+   exports: [ProductionService, BeerXMLService],
+ })
+ export class ProductionModule {}
+diff --git a/apps/api/src/production/production.service.ts b/apps/api/src/production/production.service.ts
+index 7ee3da8..1f57e84 100644
+--- a/apps/api/src/production/production.service.ts
++++ b/apps/api/src/production/production.service.ts
+@@ -34,7 +34,7 @@ export class ProductionService {
+     return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
+   }
+ 
+-  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason: string }, actorId?: string) {
++  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason?: string; doneAt?: string; stockItems?: { stockItemId: string; quantity: number }[] }, actorId?: string) {
+     return this.dataSource.transaction(async (em) => {
+       const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
+       if (!batch) throw new NotFoundException('Batch not found');
+@@ -50,7 +50,12 @@ export class ProductionService {
+       }
+       batch.actualVolume = after;
+       batch.actualVolumeUnit = unit;
+-      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit} : ${data.reason}`, actorId);
++      // Même transaction : un stock insuffisant annule aussi le changement de volume
++      for (const item of data.stockItems ?? []) {
++        await this.inventory.consumeFifo(em, tenantId, item.stockItemId, item.quantity, 'production', `Ajustement de volume — ${batch.name}`, actorId ?? null, batch.id);
++      }
++      const when = data.doneAt ? ` le ${new Date(data.doneAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}` : '';
++      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit}${when}${data.reason ? ` : ${data.reason}` : ''}`, actorId);
+       return em.save(batch);
+     });
+   }
+diff --git a/apps/api/src/production/recipe.entity.ts b/apps/api/src/production/recipe.entity.ts
+index 2f478f0..42743de 100644
+--- a/apps/api/src/production/recipe.entity.ts
++++ b/apps/api/src/production/recipe.entity.ts
+@@ -205,6 +205,9 @@ export class Batch {
+ 
+ @Entity("vessels")
+ export class Vessel {
++  @Column({ type: "jsonb", default: [] })
++  declare subVessels: { name: string; capacity: number }[];
++
+   @PrimaryGeneratedColumn("uuid")
+   declare id: string;
+ 
+diff --git a/apps/api/src/production/vessel.controller.ts b/apps/api/src/production/vessel.controller.ts
+new file mode 100644
+index 0000000..5f312fb
+--- /dev/null
++++ b/apps/api/src/production/vessel.controller.ts
+@@ -0,0 +1,48 @@
++import { Body, ConflictException, Controller, Delete, NotFoundException, Param, ParseUUIDPipe, Patch, UseGuards } from '@nestjs/common';
++import { DataSource, In } from 'typeorm';
++import { Type } from 'class-transformer';
++import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, MaxLength, ValidateNested } from 'class-validator';
++import { TenantRole } from '@breww/shared';
++import { AuthGuard } from '../common/guards/auth.guard';
++import { Roles } from '../common/decorators/roles.decorator';
++import { Tenant } from '../common/decorators/tenant.decorator';
++import { Batch, Vessel } from './recipe.entity';
++
++class SubVesselDto {
++  @IsString() @IsNotEmpty() @MaxLength(80) name!: string;
++  @IsNumber() @IsPositive() capacity!: number;
++}
++
++class UpdateVesselDto {
++  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(255) name?: string;
++  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => SubVesselDto) subVessels?: SubVesselDto[];
++}
++
++@Controller('production/vessels')
++@UseGuards(AuthGuard)
++export class VesselController {
++  constructor(private dataSource: DataSource) {}
++
++  private async find(id: string, tenantId: string) {
++    const vessel = await this.dataSource.getRepository(Vessel).findOne({ where: { id, tenantId } });
++    if (!vessel) throw new NotFoundException('Cuve introuvable');
++    return vessel;
++  }
++
++  @Patch(':id')
++  @Roles(TenantRole.BREWER, TenantRole.OWNER)
++  async update(@Param('id', ParseUUIDPipe) id: string, @Tenant() tenantId: string, @Body() dto: UpdateVesselDto) {
++    const vessel = await this.find(id, tenantId);
++    return this.dataSource.getRepository(Vessel).save(Object.assign(vessel, dto));
++  }
++
++  @Delete(':id')
++  @Roles(TenantRole.OWNER)
++  async remove(@Param('id', ParseUUIDPipe) id: string, @Tenant() tenantId: string) {
++    const vessel = await this.find(id, tenantId);
++    const used = await this.dataSource.getRepository(Batch).count({ where: { tenantId, vesselId: id, status: In(['planned', 'brewing', 'fermenting']) } });
++    if (used) throw new ConflictException('Un brassin utilise cet équipement');
++    await this.dataSource.getRepository(Vessel).remove(vessel);
++    return { ok: true };
++  }
++}
+diff --git a/apps/web/app/(app)/production/equipment/[id]/page.tsx b/apps/web/app/(app)/production/equipment/[id]/page.tsx
+new file mode 100644
+index 0000000..629489e
+--- /dev/null
++++ b/apps/web/app/(app)/production/equipment/[id]/page.tsx
+@@ -0,0 +1,99 @@
++'use client';
++import Link from 'next/link';
++import { useParams, useRouter } from 'next/navigation';
++import { useEffect, useState } from 'react';
++import { QRCodeSVG } from 'qrcode.react';
++import { API } from '@/lib/api';
++
++type Sub = { name: string; capacity: number };
++type Vessel = { id: string; name: string; capacityUnit: string; subVessels?: Sub[] };
++
++const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
++const BTN = 'bg-gray-200 rounded px-3 py-2';
++
++export default function Equipment() {
++  const { id } = useParams<{ id: string }>();
++  const router = useRouter();
++  const [vessel, setVessel] = useState<Vessel | null>(null);
++  const [error, setError] = useState('');
++  const [url, setUrl] = useState('');
++
++  useEffect(() => {
++    setUrl(window.location.href);
++    fetch(`${API}/production/vessels`, { headers: headers() })
++      .then((r) => (r.ok ? r.json() : Promise.reject()))
++      .then((list: Vessel[]) => { const v = list.find((x) => x.id === id); if (v) setVessel(v); else setError('Équipement introuvable'); })
++      .catch(() => setError('Équipement indisponible'));
++  }, [id]);
++
++  async function send(method: 'PATCH' | 'DELETE', body?: object) {
++    const res = await fetch(`${API}/production/vessels/${id}`, { method, headers: headers(), body: body && JSON.stringify(body) }).catch(() => null);
++    const data = await res?.json().catch(() => null);
++    if (!res?.ok) { setError(String(data?.message ?? 'Envoi impossible')); return; }
++    setError('');
++    if (method === 'DELETE') router.push('/production'); else setVessel(data);
++  }
++
++  if (!vessel) return <main className="p-8 text-sm">{error || 'Chargement…'}</main>;
++  const subs = vessel.subVessels ?? [];
++  const save = (list: Sub[]) => send('PATCH', { subVessels: list });
++
++  function edit(i: number) {
++    const old = subs[i];
++    const name = window.prompt('Nom de la cuve', old?.name ?? '');
++    if (!name) return;
++    const capacity = Number(window.prompt(`Capacité (${vessel!.capacityUnit})`, String(old?.capacity ?? ''))?.replace(',', '.'));
++    if (!(capacity > 0)) { setError('Capacité invalide'); return; }
++    save(old ? subs.map((s, j) => (j === i ? { name, capacity } : s)) : [...subs, { name, capacity }]);
++  }
++
++  function move(i: number, way: number) {
++    const list = [...subs];
++    [list[i], list[i + way]] = [list[i + way], list[i]];
++    save(list);
++  }
++
++  return (
++    <main className="p-8 text-sm">
++      <div className="flex flex-wrap items-center gap-2 mb-4 print:hidden">
++        <p className="text-gray-500 mr-auto"><Link href="/dashboard">Tableau de bord</Link> › <Link href="/production">Production</Link> › {vessel.name}</p>
++        <button className={BTN} onClick={() => window.print()}>Imprimer l’étiquette</button>
++        <Link href="/production?tab=cleaning" className={BTN}>Nettoyage & maintenance</Link>
++        <button className={BTN} onClick={() => { const name = window.prompt('Nom de l’équipement', vessel.name); if (name) send('PATCH', { name }); }}>Modifier</button>
++        <button className="bg-red-500 text-white rounded px-3 py-2" onClick={() => window.confirm(`Supprimer « ${vessel.name} » ?`) && send('DELETE')}>Supprimer</button>
++      </div>
++      <h1 className="text-xl mb-3">Système de brassage <b>{vessel.name}</b></h1>
++      {error && <p className="text-red-600 mb-2">{error}</p>}
++      <section className="bg-white border rounded p-4 mb-4">
++        <div className="flex items-center mb-2">
++          <h2 className="font-semibold mr-auto">Cuves de brassage</h2>
++          <button className="bg-[#16b364] text-white rounded px-3 py-2 print:hidden" onClick={() => edit(subs.length)}>+ Ajouter une cuve</button>
++        </div>
++        <table className="w-full text-left">
++          <thead><tr className="border-b"><th className="w-24">Ordre</th><th>Nom</th><th>Capacité</th><th className="text-right">Actions</th></tr></thead>
++          <tbody>
++            {subs.map((s, i) => (
++              <tr key={i} className="border-b">
++                <td className="py-2">
++                  <button className={BTN} aria-label="Monter" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
++                  <button className={BTN} aria-label="Descendre" disabled={i === subs.length - 1} onClick={() => move(i, 1)}>↓</button>
++                </td>
++                <td>{s.name}</td>
++                <td>{s.capacity} {vessel.capacityUnit}</td>
++                <td className="text-right">
++                  <button className={BTN} onClick={() => edit(i)}>Modifier</button>
++                  <button className="bg-red-500 text-white rounded px-3 py-2 ml-1" onClick={() => window.confirm(`Supprimer « ${s.name} » ?`) && save(subs.filter((_, j) => j !== i))}>Supprimer</button>
++                </td>
++              </tr>
++            ))}
++            {subs.length === 0 && <tr><td colSpan={4} className="py-3 text-gray-400">Aucune cuve.</td></tr>}
++          </tbody>
++        </table>
++      </section>
++      <section className="bg-white border rounded p-4 w-72">
++        <h2 className="font-semibold mb-3">QR code d’accès rapide</h2>
++        {url && <QRCodeSVG value={url} size={200} />}
++      </section>
++    </main>
++  );
++}
+diff --git a/apps/web/app/(app)/production/page.tsx b/apps/web/app/(app)/production/page.tsx
+index 4faf16d..0748759 100644
+--- a/apps/web/app/(app)/production/page.tsx
++++ b/apps/web/app/(app)/production/page.tsx
+@@ -2,6 +2,7 @@
+ import ReadingsTab from "@/components/ReadingsTab";
+ import { Suspense, useEffect, useState } from 'react';
+ import { useSearchParams } from 'next/navigation';
++import VesselDrawer from '@/components/production/VesselDrawer';
+ import VesselIcon from '@/components/production/VesselIcon';
+ import Cleaning from '@/components/production/Cleaning';
+ import Brewing from '@/components/production/Brewing';
+@@ -233,12 +234,7 @@ function Production() {
+                 </div>
+               );
+             })}
+-            {selected && (
+-              <div className="border-t pt-4 text-sm">
+-                <b>{selected.name}</b> — capacité {Number(selected.capacity)} {selected.capacityUnit}, statut : {(VESSEL_STATUS[selected.status] ?? [selected.status])[0]}
+-                {batchOf(selected) && <a href={`/brew-sheet/${batchOf(selected)!.id}`} className="ml-3 underline">Ouvrir {batchOf(selected)!.name}</a>}
+-              </div>
+-            )}
++            {selected && <VesselDrawer key={selected.id} vessel={selected} batch={batchOf(selected)} onClose={() => setSelected(null)} />}
+           </section>
+ 
+           <section className="bg-white rounded-xl shadow p-6">
+diff --git a/apps/web/app/(app)/production/volume/page.tsx b/apps/web/app/(app)/production/volume/page.tsx
+new file mode 100644
+index 0000000..2a6d084
+--- /dev/null
++++ b/apps/web/app/(app)/production/volume/page.tsx
+@@ -0,0 +1,99 @@
++'use client';
++import Link from 'next/link';
++import { useRouter } from 'next/navigation';
++import { useEffect, useState } from 'react';
++import { API } from '@/lib/api';
++
++type Batch = { id: string; name: string; status: string; vesselId: string | null; plannedVolumeUnit?: string | null; actualVolumeUnit?: string | null };
++type Named = { id: string; name: string };
++
++const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('token')}` });
++const num = (v: string) => Number(v.replace(',', '.'));
++const FIELD = 'block w-full border rounded p-2 mt-1';
++
++export default function VolumePage() {
++  const router = useRouter();
++  const [filled, setFilled] = useState<{ vessel: Named; batch: Batch }[]>([]);
++  const [stock, setStock] = useState<Named[]>([]);
++  const [batchId, setBatchId] = useState('');
++  const [type, setType] = useState('add');
++  const [amount, setAmount] = useState('');
++  const [doneAt, setDoneAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
++  const [notes, setNotes] = useState('');
++  const [rows, setRows] = useState([{ stockItemId: '', quantity: '' }]);
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++
++  useEffect(() => {
++    const get = (path: string) => fetch(`${API}/${path}`, { headers: headers() }).then((r) => (r.ok ? r.json() : Promise.reject()));
++    Promise.all([get('production/vessels'), get('production/batches')])
++      .then(([vessels, batches]: [Named[], Batch[]]) => setFilled(batches
++        .filter((b) => b.status === 'brewing' || b.status === 'fermenting')
++        .flatMap((batch) => { const vessel = vessels.find((v) => v.id === batch.vesselId); return vessel ? [{ vessel, batch }] : []; })))
++      .catch(() => setError('Données indisponibles'));
++    get('inventory/stock-items').then(setStock).catch(() => {});
++  }, []);
++
++  const batch = filled.find((f) => f.batch.id === batchId)?.batch;
++  const unit = batch?.actualVolumeUnit ?? batch?.plannedVolumeUnit ?? '';
++
++  async function save() {
++    const used = rows.filter((r) => r.stockItemId || r.quantity);
++    if (!batchId || !(num(amount) > 0) || !doneAt) { setError('Cuve, volume et date sont requis'); return; }
++    if (used.some((r) => !r.stockItemId || !(num(r.quantity) > 0))) { setError('Chaque article utilisé doit avoir une quantité'); return; }
++    setBusy(true); setError('');
++    const res = await fetch(`${API}/production/batches/${batchId}/actions/volume-adjustment`, {
++      method: 'POST', headers: headers(),
++      body: JSON.stringify({ adjustmentType: type, amount: num(amount), reason: notes, doneAt: new Date(doneAt).toISOString(),
++        stockItems: used.map((r) => ({ stockItemId: r.stockItemId, quantity: num(r.quantity) })) }),
++    }).catch(() => null);
++    if (res?.ok) { router.push(`/brew-sheet/${batchId}`); return; }
++    setError(String((await res?.json().catch(() => null))?.message ?? 'Envoi impossible'));
++    setBusy(false);
++  }
++
++  const setRow = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
++
++  return (
++    <main className="p-8 text-sm">
++      <p className="text-gray-500 mb-3"><Link href="/dashboard">Tableau de bord</Link> › <Link href="/production">Production</Link> › Ajouter ou retirer du volume</p>
++      <div className="bg-white rounded border p-5 space-y-4">
++        <h1 className="text-lg font-semibold">Ajouter ou retirer du volume en cuve</h1>
++        <p className="bg-blue-100 text-blue-800 rounded p-3">Pour les changements en cours de process : ajout d’un ingrédient liquide, concentration, désalcoolisation ou évaporation.</p>
++        <label className="block">Cuve à ajuster *
++          <select className={FIELD} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
++            <option value="">Choisir</option>
++            {filled.map((f) => <option key={f.batch.id} value={f.batch.id}>{f.vessel.name} · {f.batch.name}</option>)}
++          </select>
++          <small className="text-gray-500">Seules les cuves actuellement remplies apparaissent.</small>
++        </label>
++        <fieldset>
++          <legend>Augmenter ou diminuer le volume *</legend>
++          {[['add', 'Augmenter le volume'], ['reduce', 'Diminuer le volume']].map(([v, l]) => (
++            <label key={v} className="block"><input type="radio" checked={type === v} onChange={() => setType(v)} /> {l}</label>
++          ))}
++          <small className="text-gray-500">Pour un transfert ou un conditionnement, utilisez les outils dédiés.</small>
++        </fieldset>
++        <label className="block">Volume de liquide * {unit && `(${unit})`}<input inputMode="decimal" className={FIELD} value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
++        <label className="block">Date et heure *<input type="datetime-local" className={FIELD} value={doneAt} onChange={(e) => setDoneAt(e.target.value)} /></label>
++        <label className="block">Notes<textarea maxLength={300} className={FIELD} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
++        <fieldset className="border rounded p-4">
++          <legend className="font-semibold px-1">Articles de stock utilisés</legend>
++          {rows.map((r, i) => (
++            <div key={i} className="flex gap-2 mb-2">
++              <select aria-label="Article" className="border rounded p-2 flex-1" value={r.stockItemId} onChange={(e) => setRow(i, { stockItemId: e.target.value })}>
++                <option value="">---------</option>
++                {stock.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
++              </select>
++              <input aria-label="Quantité" placeholder="Quantité" inputMode="decimal" className="border rounded p-2 flex-1" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} />
++              <button aria-label="Retirer la ligne" className="bg-red-500 text-white rounded px-3" onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>
++            </div>
++          ))}
++          <button className="bg-[#16b364] text-white rounded px-3 py-2" onClick={() => setRows([...rows, { stockItemId: '', quantity: '' }])}>+ Ajouter un article</button>
++        </fieldset>
++        {error && <p className="text-red-600">{error}</p>}
++        <button disabled={busy} onClick={save} className="bg-denim text-white rounded px-4 py-2 disabled:opacity-50">Enregistrer</button>
++      </div>
++    </main>
++  );
++}
+diff --git a/apps/web/components/production/ProductionHeader.tsx b/apps/web/components/production/ProductionHeader.tsx
+index 6877267..571b4aa 100644
+--- a/apps/web/components/production/ProductionHeader.tsx
++++ b/apps/web/components/production/ProductionHeader.tsx
+@@ -16,7 +16,7 @@ const VIEW: Item[] = [
+ const ACTIONS: Item[] = [
+   ['Nouveau brassin', '/brew-sheet'], ['Vérification du stock avant brassage'], null,
+   ['Conditionner', '/production?tab=packaging'], ['Envoyer en conditionnement externe'], ['Réceptionner un conditionnement externe'], null,
+-  ['Transférer', '/production?tab=transfers'], ['Vider une cuve'], ['Ajouter ou retirer du volume', '/production?tab=batches'], ['Déplacer des cuves transportables'], null,
++  ['Transférer', '/production?tab=transfers'], ['Vider une cuve'], ['Ajouter ou retirer du volume', '/production/volume'], ['Déplacer des cuves transportables'], null,
+   ['Extraire levure / ingrédient d’une cuve'], null,
+   ['Modifier le plan au sol'],
+ ];
+diff --git a/apps/web/components/production/VesselDrawer.tsx b/apps/web/components/production/VesselDrawer.tsx
+new file mode 100644
+index 0000000..75a6707
+--- /dev/null
++++ b/apps/web/components/production/VesselDrawer.tsx
+@@ -0,0 +1,33 @@
++'use client';
++import Link from 'next/link';
++import { useEffect, useRef } from 'react';
++
++type Props = { vessel: { id: string; name: string; type: string }; batch?: { id: string; name: string }; onClose: () => void };
++
++export default function VesselDrawer({ vessel, batch, onClose }: Props) {
++  const ref = useRef<HTMLDialogElement>(null);
++  useEffect(() => { ref.current?.showModal(); }, []);
++  const system = vessel.type === 'mash_tun' || vessel.type === 'brew_kettle';
++  const BTN = 'block bg-gray-200 rounded px-4 py-3 text-center';
++
++  return (
++    <dialog ref={ref} onClose={onClose} aria-label={vessel.name} onClick={(e) => e.target === ref.current && ref.current?.close()}
++      className="fixed right-0 left-auto top-0 m-0 h-full max-h-full w-full max-w-md p-0 text-sm backdrop:bg-black/40">
++      <div className="p-6 space-y-4">
++        <div className="flex items-center border-b pb-3">
++          <h2 className="text-lg font-semibold mr-auto">{vessel.name}</h2>
++          <button aria-label="Fermer" className="text-xl" onClick={() => ref.current?.close()}>✕</button>
++        </div>
++        <p className="bg-gray-100 rounded p-4">
++          {batch ? <>Contient <Link className="underline" href={`/brew-sheet/${batch.id}`}>{batch.name}</Link></> : `${system ? 'Ce système de brassage' : 'Cette cuve'} est vide pour le moment.`}
++        </p>
++        <div className="border rounded p-4 space-y-1">
++          <h3 className="font-semibold mb-2">Actions suggérées</h3>
++          <Link href={`/production/equipment/${vessel.id}`} className={BTN}>Voir / gérer {system ? 'le système de brassage' : 'la cuve'}</Link>
++          <Link href="/production?tab=cleaning" className={BTN}>Nettoyage & maintenance</Link>
++          {batch && <Link href="/production/volume" className={BTN}>Ajouter ou retirer du volume</Link>}
++        </div>
++      </div>
++    </dialog>
++  );
++}
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 2abd4bb..060a59b 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -11,6 +11,7 @@
+     "class-variance-authority": "0.7.0",
+     "lucide-react": "0.371.0",
+     "next": "16.5.1",
++    "qrcode.react": "^4.2.0",
+     "react": "19.0.0",
+     "react-dom": "19.0.0"
+   },

@@ -205,6 +205,9 @@ export class Batch {
 
 @Entity("vessels")
 export class Vessel {
+  @Column({ type: "jsonb", default: [] })
+  declare subVessels: { name: string; capacity: number }[];
+
   @PrimaryGeneratedColumn("uuid")
   declare id: string;
 

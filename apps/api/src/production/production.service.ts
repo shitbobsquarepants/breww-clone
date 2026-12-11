@@ -34,7 +34,7 @@ export class ProductionService {
     return this.dataSource.getRepository(BatchEvent).find({ where: { batchId: id, tenantId }, order: { occurredAt: 'DESC' } });
   }
 
-  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason: string }, actorId?: string) {
+  async adjustVolume(id: string, tenantId: string, data: { adjustmentType: 'add' | 'reduce'; amount: number; reason?: string; doneAt?: string; stockItems?: { stockItemId: string; quantity: number }[] }, actorId?: string) {
     return this.dataSource.transaction(async (em) => {
       const batch = await em.findOne(Batch, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
       if (!batch) throw new NotFoundException('Batch not found');
@@ -50,7 +50,12 @@ export class ProductionService {
       }
       batch.actualVolume = after;
       batch.actualVolumeUnit = unit;
-      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit} : ${data.reason}`, actorId);
+      // Même transaction : un stock insuffisant annule aussi le changement de volume
+      for (const item of data.stockItems ?? []) {
+        await this.inventory.consumeFifo(em, tenantId, item.stockItemId, item.quantity, 'production', `Ajustement de volume — ${batch.name}`, actorId ?? null, batch.id);
+      }
+      const when = data.doneAt ? ` le ${new Date(data.doneAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}` : '';
+      await this.logEvent(em, batch, 'VOLUME_ADJUSTED', `Volume ${before} → ${after} ${unit}${when}${data.reason ? ` : ${data.reason}` : ''}`, actorId);
       return em.save(batch);
     });
   }

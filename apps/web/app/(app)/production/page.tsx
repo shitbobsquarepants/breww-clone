@@ -2,6 +2,7 @@
 import ReadingsTab from "@/components/ReadingsTab";
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import VesselDrawer from '@/components/production/VesselDrawer';
 import VesselIcon from '@/components/production/VesselIcon';
 import Cleaning from '@/components/production/Cleaning';
 import Brewing from '@/components/production/Brewing';
@@ -233,12 +234,7 @@ function Production() {
                 </div>
               );
             })}
-            {selected && (
-              <div className="border-t pt-4 text-sm">
-                <b>{selected.name}</b> — capacité {Number(selected.capacity)} {selected.capacityUnit}, statut : {(VESSEL_STATUS[selected.status] ?? [selected.status])[0]}
-                {batchOf(selected) && <a href={`/brew-sheet/${batchOf(selected)!.id}`} className="ml-3 underline">Ouvrir {batchOf(selected)!.name}</a>}
-              </div>
-            )}
+            {selected && <VesselDrawer key={selected.id} vessel={selected} batch={batchOf(selected)} onClose={() => setSelected(null)} />}
           </section>
 
           <section className="bg-white rounded-xl shadow p-6">

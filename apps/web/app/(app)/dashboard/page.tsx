@@ -18,7 +18,7 @@ export default function Dashboard() {
     const h = { Authorization: `Bearer ${token}` };
     Promise.all([
       fetch(`${API}/finance/tax-rates/calculate?amount=100&countryCode=FR`, { headers: h }),
-      fetch(`${API}/finance/batch-cost`, { headers: h }),
+      fetch(`${API}/finance/batch-costs`, { headers: h }),
     ])
       .then(async ([a, b]) => {
         if (a.status === 401) { window.location.href = '/login'; return; }
@@ -57,8 +57,8 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {lots?.lots.map((l) => (
-                <tr key={l.lotId} className="border-b last:border-0">
+              {(Array.isArray(lots) ? lots : (lots?.lots ?? [])).map((l) => (
+                <tr key={(l.lotId ?? l.batchId ?? "—")} className="border-b last:border-0">
                   <td className="py-2 font-medium">{l.lotId}</td>
                   <td>{eur(l.totalCost)}</td>
                   <td>{l.totalQuantity}</td>
