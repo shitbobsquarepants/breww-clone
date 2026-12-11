@@ -10,6 +10,8 @@ const day = (d: Date) => d.toLocaleDateString('fr-CA');
 const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
 
 export default function Planning({ kind, batches, vessels, onDone }: { kind: 'transfer' | 'packaging'; batches: Item[]; vessels: Item[]; onDone: () => void }) {
+  const batchList = Array.isArray(batches) ? batches : [];
+  const vesselList = Array.isArray(vessels) ? vessels : [];
   const [plans, setPlans] = useState<Plan[]>([]);
   const [form, setForm] = useState({ batchId: '', vesselId: '', plannedAt: '', volume: '' });
   const [error, setError] = useState('');
@@ -47,9 +49,9 @@ export default function Planning({ kind, batches, vessels, onDone }: { kind: 'tr
       {list.length === 0 && <p className="text-gray-400">Rien de prévu.</p>}
       {list.map((p) => (
         <div key={p.id} className="flex flex-wrap items-center gap-3 border-b py-2">
-          <span className="font-medium">{name(batches, p.batchId)}</span>
+          <span className="font-medium">{name(batchList, p.batchId)}</span>
           <span>{new Date(p.plannedAt).toLocaleString('fr-FR')}</span>
-          <span>{transfer ? `→ ${name(vessels, p.vesselId)}` : p.volume ? `${p.volume} L` : ''}</span>
+          <span>{transfer ? `→ ${name(vesselList, p.vesselId)}` : p.volume ? `${p.volume} L` : ''}</span>
           <span className="ml-auto">{p.status === 'done' ? 'Terminé' : p.approved ? 'Approuvé' : 'En attente'}</span>
           {p.status === 'planned' && (
             <button disabled={busy} className="border rounded px-2 py-1 disabled:opacity-50"
@@ -68,12 +70,12 @@ export default function Planning({ kind, batches, vessels, onDone }: { kind: 'tr
       <div className="flex flex-wrap gap-2">
         <select aria-label="Brassin" className="border rounded p-2" value={form.batchId} onChange={(e) => setForm({ ...form, batchId: e.target.value })}>
           <option value="">Brassin</option>
-          {batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting').map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {batchList.filter((b) => b.status === 'brewing' || b.status === 'fermenting').map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
         {transfer ? (
           <select aria-label="Destination" className="border rounded p-2" value={form.vesselId} onChange={(e) => setForm({ ...form, vesselId: e.target.value })}>
             <option value="">Destination</option>
-            {vessels.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {vesselList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         ) : <input aria-label="Volume en litres" placeholder="Volume (L)" inputMode="decimal" className="border rounded p-2 w-32" value={form.volume} onChange={(e) => setForm({ ...form, volume: e.target.value })} />}
         <input aria-label="Date prévue" type="datetime-local" className="border rounded p-2" value={form.plannedAt} onChange={(e) => setForm({ ...form, plannedAt: e.target.value })} />

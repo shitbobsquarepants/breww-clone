@@ -148,7 +148,9 @@ function Tile({ batch, kinds, vessel, onSaved }: { batch: Batch; kinds: Kind[]; 
 }
 
 export default function ReadingsTab({ batches, vessels, onSaved }: { batches: Batch[]; vessels: { id: string; name: string }[]; onSaved: () => void }) {
-  const active = batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting');
+  const batchList = Array.isArray(batches) ? batches : [];
+  const vesselList = Array.isArray(vessels) ? vessels : [];
+  const active = batchList.filter((b) => b.status === 'brewing' || b.status === 'fermenting');
   const [defs, setDefs] = useState(DEFAULT_DEFS);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState('');
@@ -192,7 +194,7 @@ export default function ReadingsTab({ batches, vessels, onSaved }: { batches: Ba
           );
         })}
       </details>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{active.map((b) => <Tile key={b.id} batch={b} vessel={vessels.find((v) => v.id === b.vesselId)?.name} kinds={kinds} onSaved={onSaved} />)}</div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{active.map((b) => <Tile key={b.id} batch={b} vessel={vesselList.find((v) => v.id === b.vesselId)?.name} kinds={kinds} onSaved={onSaved} />)}</div>
     </>
   );
 }

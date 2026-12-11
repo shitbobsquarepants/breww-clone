@@ -1,7 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
-import { Container } from './container.entity';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository, DataSource } from "typeorm";
+import { Container } from "./container.entity";
 
 @Injectable()
 export class ContainerService {
@@ -21,20 +21,20 @@ export class ContainerService {
     const container = await this.containerRepository.findOne({
       where: { id, tenantId },
     });
-    if (!container) throw new NotFoundException('Container not found');
+    if (!container) throw new NotFoundException("Container not found");
     return container;
   }
 
   async create(tenantId: string, data: {
     name: string;
-    type: 'keg' | 'cask' | 'keg-standard' | 'cask-standard' | 'custom';
+    type: "keg" | "cask" | "keg-standard" | "cask-standard" | "custom";
     capacity: number;
     capacityUnit: string;
   }) {
     const container = this.containerRepository.create({
       tenantId,
       ...data,
-      status: 'available',
+      status: "available",
     });
     return this.containerRepository.save(container);
   }
@@ -48,7 +48,7 @@ export class ContainerService {
 
   async changeStatus(id: string, tenantId: string, status: string) {
     const container = await this.findOne(id, tenantId);
-    container.status = status as 'available' | 'in-use' | 'cleaned' | 'maintenance' | 'lost';
+    container.status = status as "available" | "in-use" | "cleaned" | "maintenance" | "lost";
     return this.containerRepository.save(container);
   }
 }

@@ -1,19 +1,19 @@
-import { IsString, IsOptional, IsBoolean } from 'class-validator';
+import { IsString, IsOptional, IsBoolean } from "class-validator";
 
 export class UpdateCustomerDto {
   @IsString()
   @IsOptional()
-  name?: string = '';
+    name?: string = "";
 
   @IsString()
   @IsOptional()
-  email?: string = '';
+    email?: string = "";
 
   @IsString()
   @IsOptional()
-  phone?: string = '';
+    phone?: string = "";
 
   @IsBoolean()
   @IsOptional()
-  isMotherCompany?: boolean = false;
+    isMotherCompany?: boolean = false;
 }

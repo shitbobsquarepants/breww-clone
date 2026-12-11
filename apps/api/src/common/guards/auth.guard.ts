@@ -3,9 +3,9 @@ import {
   ExecutionContext,
   Injectable,
   UnauthorizedException,
-} from '@nestjs/common';
-import { ALLOW_ANON_KEY } from '../decorators/roles.decorator';
-import { Reflector } from '@nestjs/core';
+} from "@nestjs/common";
+import { ALLOW_ANON_KEY } from "../decorators/roles.decorator";
+import { Reflector } from "@nestjs/core";
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -25,7 +25,7 @@ export class AuthGuard implements CanActivate {
     const authContext = request.authContext;
 
     if (!authContext) {
-      throw new UnauthorizedException('Authentication required');
+      throw new UnauthorizedException("Authentication required");
     }
 
     return true;

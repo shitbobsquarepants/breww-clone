@@ -1,9 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { BatchCost, StockValuationSnapshot } from './batch-cost.entity';
-import { Batch } from '../production/recipe.entity';
-import { StockBatch, StockItem } from '../inventory/inventory.entity';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { BatchCost, StockValuationSnapshot } from "./batch-cost.entity";
+import { Batch } from "../production/recipe.entity";
+import { StockBatch, StockItem } from "../inventory/inventory.entity";
 
 /** Fonctions pures réutilisables (et testées) : coût unitaire et moyenne pondérée. */
 export const computeCostPerUnit = (totalCost: number, quantity: number): number | null =>
@@ -28,14 +28,14 @@ export class BatchCostService {
   /** Recalcule le coût d'un brassin depuis brewSheet.consumed (allocations FIFO réelles du stock). */
   async computeForBatch(tenantId: string, batchId: string): Promise<BatchCost> {
     const batch = await this.batches.findOne({ where: { id: batchId, tenantId } });
-    if (!batch) throw new NotFoundException('Batch not found');
+    if (!batch) throw new NotFoundException("Batch not found");
     const consumed: Record<string, any> = (batch.brewSheet as any)?.consumed ?? {};
-    const breakdown: BatchCost['breakdown'] = [];
+    const breakdown: BatchCost["breakdown"] = [];
     let total = 0;
     for (const c of Object.values(consumed)) {
       if (!c?.stockItemId) continue;
       const item = await this.stockItems.findOne({ where: { id: c.stockItemId, tenantId } });
-      const name: string = item?.name ?? c.name ?? 'Ingrédient';
+      const name: string = item?.name ?? c.name ?? "Ingrédient";
       let cost = 0;
       const allocations: Array<{ batchId: string; qty: number }> = Array.isArray(c.allocations) ? c.allocations : [];
       for (const a of allocations) {
@@ -45,12 +45,12 @@ export class BatchCostService {
       if (!allocations.length) cost = Number(c.quantity ?? 0) * Number(item?.costPerUnit ?? 0);
       cost = Math.round(cost * 100) / 100;
       total += cost;
-      breakdown.push({ stockItemId: c.stockItemId, name, quantity: Number(c.quantity ?? 0), unit: c.unit ?? item?.unit ?? '', cost });
+      breakdown.push({ stockItemId: c.stockItemId, name, quantity: Number(c.quantity ?? 0), unit: c.unit ?? item?.unit ?? "", cost });
     }
     total = Math.round(total * 100) / 100;
     const planned = batch.plannedVolume != null ? Number(batch.plannedVolume) : null;
-    const unit = batch.plannedVolumeUnit ?? 'hL';
-    const plannedHl = planned != null ? planned * (unit === 'hL' ? 1 : 100) : null;
+    const unit = batch.plannedVolumeUnit ?? "hL";
+    const plannedHl = planned != null ? planned * (unit === "hL" ? 1 : 100) : null;
     const costPerHl = plannedHl && plannedHl > 0 ? Math.round((total / plannedHl) * 10000) / 10000 : null;
     let row = await this.costs.findOne({ where: { batchId, tenantId } });
     if (!row) {
@@ -68,7 +68,7 @@ export class BatchCostService {
   }
 
   listCosts(tenantId: string) {
-    return this.costs.find({ where: { tenantId }, order: { computedAt: 'DESC' } });
+    return this.costs.find({ where: { tenantId }, order: { computedAt: "DESC" } });
   }
 
   async getCost(tenantId: string, batchId: string) {
@@ -81,17 +81,17 @@ export class BatchCostService {
   async createValuationSnapshot(tenantId: string): Promise<StockValuationSnapshot> {
     const lots = await this.stockBatches.find({ where: { tenantId } });
     const live = lots.filter((l) => Number(l.quantity) > 0);
-    const items: StockValuationSnapshot['items'] = [];
+    const items: StockValuationSnapshot["items"] = [];
     for (const l of live) {
       const item = await this.stockItems.findOne({ where: { id: l.stockItemId, tenantId } });
       const value = Math.round(Number(l.quantity) * Number(l.costPerUnit) * 100) / 100;
-      items.push({ stockItemId: l.stockItemId, name: item?.name ?? 'Inconnu', quantity: Number(l.quantity), unit: item?.unit ?? '', value });
+      items.push({ stockItemId: l.stockItemId, name: item?.name ?? "Inconnu", quantity: Number(l.quantity), unit: item?.unit ?? "", value });
     }
     const totalValue = Math.round(items.reduce((s, i) => s + i.value, 0) * 100) / 100;
     return this.snapshots.save(this.snapshots.create({ tenantId, items, totalValue, takenAt: new Date() }));
   }
 
   listSnapshots(tenantId: string) {
-    return this.snapshots.find({ where: { tenantId }, order: { takenAt: 'DESC' }, take: 24 });
+    return this.snapshots.find({ where: { tenantId }, order: { takenAt: "DESC" }, take: 24 });
   }
 }

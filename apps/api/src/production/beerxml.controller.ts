@@ -8,45 +8,45 @@ import {
   UseGuards,
   UseInterceptors,
   ClassSerializerInterceptor,
-} from '@nestjs/common';
-import { BeerXMLService } from './beerxml.service';
-import { Recipe } from './recipe.entity';
-import { AuthGuard } from '../common/guards/auth.guard';
-import { BadRequestException } from '@nestjs/common';
-import { Tenant } from '../common/decorators/tenant.decorator';
-import { Roles } from '../common/decorators/roles.decorator';
-import { TenantRole } from '@breww/shared';
+} from "@nestjs/common";
+import { BeerXMLService } from "./beerxml.service";
+import { Recipe } from "./recipe.entity";
+import { AuthGuard } from "../common/guards/auth.guard";
+import { BadRequestException } from "@nestjs/common";
+import { Tenant } from "../common/decorators/tenant.decorator";
+import { Roles } from "../common/decorators/roles.decorator";
+import { TenantRole } from "@breww/shared";
 
-@Controller('beerxml')
+@Controller("beerxml")
 @UseGuards(AuthGuard)
 export class BeerXMLController {
   constructor(private beerXMLService: BeerXMLService) {}
 
-  @Get('recipes/:id')
+  @Get("recipes/:id")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
-  async getRecipe(@Param('id') id: string, @Tenant() tenantId: string) {
+  async getRecipe(@Param("id") id: string, @Tenant() tenantId: string) {
     return this.beerXMLService.getRecipeById(id, tenantId);
   }
 
-  @Post('recipes/export/:id')
+  @Post("recipes/export/:id")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
-  async exportRecipe(@Param('id') id: string, @Tenant() tenantId: string) {
+  async exportRecipe(@Param("id") id: string, @Tenant() tenantId: string) {
     const beerXML = await this.beerXMLService.exportRecipe(id, tenantId);
     return { beerXML, downloadedAt: new Date().toISOString() };
   }
 
-  @Post('recipes/import')
+  @Post("recipes/import")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async importRecipe(
     @Body() beerXMLData: any,
     @Tenant() tenantId: string,
-    @Body('createdBy') createdBy: string,
+    @Body("createdBy") createdBy: string,
   ) {
     // Validate BeerXML first
     const validation = this.beerXMLService.validateBeerXML(beerXMLData);
     if (!validation.valid) {
       throw new BadRequestException(
-        `Erreurs de validation BeerXML: ${validation.errors.join(', ')}`,
+        `Erreurs de validation BeerXML: ${validation.errors.join(", ")}`,
       );
     }
 
@@ -67,11 +67,11 @@ export class BeerXMLController {
 
     return {
       ...result,
-      message: 'Import BeerXML réussi - nouvelle recette créée',
+      message: "Import BeerXML réussi - nouvelle recette créée",
     };
   }
 
-  @Post('recipes/import/preview')
+  @Post("recipes/import/preview")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async importPreview(@Body() beerXMLData: any, @Tenant() tenantId: string) {
     const validation = this.beerXMLService.validateBeerXML(beerXMLData);
@@ -82,7 +82,7 @@ export class BeerXMLController {
     // Preview: show what would be imported without actually creating
     const recipeData = beerXMLData.recipe;
     const ingredients = recipeData.ingredients?.map((ing: any) => ({
-      materialName: ing.materialName || 'Unknown',
+      materialName: ing.materialName || "Unknown",
       quantity: ing.quantity,
       unit: ing.unit,
     }));

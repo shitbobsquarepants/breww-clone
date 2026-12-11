@@ -56,9 +56,9 @@ export default function VesselsTable({ vessels, batches }: { vessels: Vessel[]; 
     router.replace(`/production?${next}`, { scroll: false });
   }
 
-  const rows = vessels
+  const rows = (Array.isArray(vessels) ? vessels : [])
     .map((v) => {
-      const b = batches.find((x) => x.vesselId === v.id && x.status !== 'packaged' && x.status !== 'archived');
+      const b = (Array.isArray(batches) ? batches : []).find((x) => x.vesselId === v.id && x.status !== 'packaged' && x.status !== 'archived');
       const volume = b ? Number(b.actualVolume ?? b.plannedVolume ?? NaN) : NaN;
       return { v, b, volume, recipe: (b?.recipeId && recipes[b.recipeId]) || '—' };
     })

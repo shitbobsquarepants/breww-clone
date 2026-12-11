@@ -11,7 +11,7 @@ import { CustomersModule } from "./customers/customers.module";
 import { InventoryModule } from "./inventory/inventory.module";
 import { ContainerModule } from "./containers/containers.module";
 import { BrewwqlModule } from "./brewwql/brewwql.module";
-import { McpModule } from './mcp/mcp.module';
+import { McpModule } from "./mcp/mcp.module";
 
 
 @Module({

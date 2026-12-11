@@ -1,13 +1,13 @@
-import { IsString, IsOptional, IsEnum } from 'class-validator';
+import { IsString, IsOptional, IsEnum } from "class-validator";
 
 export class CreateBatchDto {
   @IsString()
-  name: string = '';
+    name: string = "";
 
   @IsString()
-  slug: string = '';
+    slug: string = "";
 
-  @IsEnum(['planned', 'brewing', 'fermenting', 'packaging', 'packaged', 'archived'])
+  @IsEnum(["planned", "brewing", "fermenting", "packaging", "packaged", "archived"])
   @IsOptional()
-  status?: 'planned' | 'brewing' | 'fermenting' | 'packaging' | 'packaged' | 'archived';
+    status?: "planned" | "brewing" | "fermenting" | "packaging" | "packaged" | "archived";
 }

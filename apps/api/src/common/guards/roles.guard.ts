@@ -3,10 +3,10 @@ import {
   ExecutionContext,
   Injectable,
   ForbiddenException,
-} from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
-import { ROLES_KEY, PERMISSIONS_KEY } from '../decorators/roles.decorator';
-import { hasPermission, TenantRole, TenantRoleValue } from '@breww/shared';
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { ROLES_KEY, PERMISSIONS_KEY } from "../decorators/roles.decorator";
+import { hasPermission, TenantRole, TenantRoleValue } from "@breww/shared";
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -30,17 +30,17 @@ export class RolesGuard implements CanActivate {
     const authContext: { role: TenantRoleValue } = request.authContext;
 
     if (!authContext) {
-      throw new ForbiddenException('No authentication context');
+      throw new ForbiddenException("No authentication context");
     }
 
     if (roles && !roles.includes(authContext.role)) {
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException("Insufficient role");
     }
 
     if (permissions) {
       const missing = permissions.filter(p => !hasPermission(authContext.role, p));
       if (missing.length > 0) {
-        throw new ForbiddenException(`Missing permissions: ${missing.join(', ')}`);
+        throw new ForbiddenException(`Missing permissions: ${missing.join(", ")}`);
       }
     }
 

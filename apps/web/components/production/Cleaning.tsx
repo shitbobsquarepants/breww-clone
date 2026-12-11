@@ -8,6 +8,7 @@ const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bea
 const EMPTY = { name: '', vesselId: '', everyDays: '7', instructions: '' };
 
 export default function Cleaning({ vessels }: { vessels: { id: string; name: string }[] }) {
+  const vesselList = Array.isArray(vessels) ? vessels : [];
   const [list, setList] = useState<Process[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
@@ -36,7 +37,7 @@ export default function Cleaning({ vessels }: { vessels: { id: string; name: str
           <input aria-label="Nom" placeholder="Nom (ex. CIP fermenteur)" className="border rounded p-2" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <select aria-label="Cuve" className="border rounded p-2" value={form.vesselId} onChange={(e) => setForm({ ...form, vesselId: e.target.value })}>
             <option value="">Cuve</option>
-            {vessels.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            {vesselList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
           <label>Tous les <input type="number" min="1" max="730" className="border rounded p-2 w-24" value={form.everyDays} onChange={(e) => setForm({ ...form, everyDays: e.target.value })} /> jours</label>
           <textarea aria-label="Instructions" placeholder="Instructions" rows={4} className="border rounded p-2" value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
@@ -52,7 +53,7 @@ export default function Cleaning({ vessels }: { vessels: { id: string; name: str
           <div key={p.id} className="border-t py-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-medium">{p.name}</span>
-              <span>{vessels.find((v) => v.id === p.vesselId)?.name ?? '-'}</span>
+              <span>{vesselList.find((v) => v.id === p.vesselId)?.name ?? '-'}</span>
               <span className={`text-white text-xs rounded px-2 py-1 ${due ? 'bg-[#d08a14]' : 'bg-[#4a7c3f]'}`}>{due ? 'À faire' : `Prochain : ${new Date(p.nextDueAt).toLocaleDateString('fr-FR')}`}</span>
               <button disabled={busy} className="ml-auto border rounded px-2 py-1 disabled:opacity-50"
                 onClick={() => { const notes = window.prompt(`Marquer « ${p.name} » comme réalisé. Observations (facultatif) :`); if (notes !== null) post(`/${p.id}/records`, { notes }); }}>Marquer réalisé</button>

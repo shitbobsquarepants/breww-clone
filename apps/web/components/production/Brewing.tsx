@@ -8,12 +8,13 @@ type Batch = { id: string; name: string; status: string; plannedStartAt?: string
 const day = (d: Date) => d.toLocaleDateString('fr-CA');
 
 export default function Brewing({ batches, onChange }: { batches: Batch[]; onChange: () => void }) {
+  const batchList = Array.isArray(batches) ? batches : [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const today = day(new Date());
   const next = new Date(); next.setDate(next.getDate() + 1);
   const tomorrow = day(next);
-  const planned = batches.filter((b) => b.status === 'planned');
+  const planned = batchList.filter((b) => b.status === 'planned');
   const at = (b: Batch) => (b.plannedStartAt ? day(new Date(b.plannedStartAt)) : '');
 
   async function post(id: string, action: 'start' | 'schedule', body: object) {
@@ -32,7 +33,7 @@ export default function Brewing({ batches, onChange }: { batches: Batch[]; onCha
     ['Prévus demain', planned.filter((b) => at(b) === tomorrow)],
     ['Plus tard', planned.filter((b) => at(b) > tomorrow)],
     ['Sans date', planned.filter((b) => !at(b))],
-    ['Démarrés ces 7 derniers jours', batches.filter((b) => b.startedAt && Date.now() - new Date(b.startedAt).getTime() < 7 * 86400000)],
+    ['Démarrés ces 7 derniers jours', batchList.filter((b) => b.startedAt && Date.now() - new Date(b.startedAt).getTime() < 7 * 86400000)],
   ];
 
   return (

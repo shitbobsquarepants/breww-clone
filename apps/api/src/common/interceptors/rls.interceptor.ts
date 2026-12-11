@@ -3,10 +3,10 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
-} from '@nestjs/common';
-import { Observable, from } from 'rxjs';
-import { switchMap } from 'rxjs/operators';
-import { DataSource } from 'typeorm';
+} from "@nestjs/common";
+import { Observable, from } from "rxjs";
+import { switchMap } from "rxjs/operators";
+import { DataSource } from "typeorm";
 
 @Injectable()
 export class RLSInterceptor implements NestInterceptor {
@@ -21,7 +21,7 @@ export class RLSInterceptor implements NestInterceptor {
     }
 
     return from(
-      this.dataSource.query(`SELECT set_config('app.current_tenant_id', $1, true)`, [tenantId])
+      this.dataSource.query("SELECT set_config('app.current_tenant_id', $1, true)", [tenantId])
     ).pipe(
       switchMap(() => next.handle()),
     );

@@ -1,15 +1,15 @@
-import { IsString, IsOptional } from 'class-validator';
+import { IsString, IsOptional } from "class-validator";
 
 export class BrewwqlQueryDto {
   @IsString()
-  resource: 'recipes' | 'batches' | 'containers' | 'customers' = 'recipes';
+    resource: "recipes" | "batches" | "containers" | "customers" = "recipes";
 
   @IsOptional()
-  filters?: Record<string, unknown>;
+    filters?: Record<string, unknown>;
 
   @IsOptional()
-  sort?: Record<string, unknown>;
+    sort?: Record<string, unknown>;
 
   @IsOptional()
-  pagination?: { page?: number; limit?: number };
+    pagination?: { page?: number; limit?: number };
 }

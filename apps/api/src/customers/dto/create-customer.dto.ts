@@ -1,40 +1,40 @@
-import { IsString, IsOptional, IsBoolean, IsUUID } from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsUUID } from "class-validator";
 
 export class CreateCustomerDto {
   @IsString()
-  name: string = '';
+    name: string = "";
 
   @IsString()
   @IsOptional()
-  email?: string = '';
+    email?: string = "";
 
   @IsString()
   @IsOptional()
-  phone?: string = '';
+    phone?: string = "";
 
   @IsBoolean()
   @IsOptional()
-  isMotherCompany?: boolean = false;
+    isMotherCompany?: boolean = false;
 
   @IsUUID()
   @IsOptional()
-  parentCustomerId?: string;
+    parentCustomerId?: string;
 }
 
 export class UpdateCustomerDto {
   @IsString()
   @IsOptional()
-  name?: string = '';
+    name?: string = "";
 
   @IsString()
   @IsOptional()
-  email?: string = '';
+    email?: string = "";
 
   @IsString()
   @IsOptional()
-  phone?: string = '';
+    phone?: string = "";
 
   @IsBoolean()
   @IsOptional()
-  isMotherCompany?: boolean = false;
+    isMotherCompany?: boolean = false;
 }

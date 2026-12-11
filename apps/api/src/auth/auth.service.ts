@@ -3,15 +3,15 @@ import {
   UnauthorizedException,
   NotFoundException,
   ConflictException,
-} from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
-import { TenantUser } from '../tenants/tenant-user.entity';
-import { TenantsService } from '../tenants/tenants.service';
-import * as bcrypt from 'bcryptjs';
-import * as otplib from 'otplib';
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { JwtService } from "@nestjs/jwt";
+import { ConfigService } from "@nestjs/config";
+import { TenantUser } from "../tenants/tenant-user.entity";
+import { TenantsService } from "../tenants/tenants.service";
+import * as bcrypt from "bcryptjs";
+import * as otplib from "otplib";
 
 @Injectable()
 export class AuthService {
@@ -24,7 +24,7 @@ export class AuthService {
   ) {}
 
   async validateUser(email: string, password: string): Promise<TenantUser | null> {
-    const user = await this.userRepo.findOne({ where: { email }, relations: ['tenant'] });
+    const user = await this.userRepo.findOne({ where: { email }, relations: ["tenant"] });
     if (!user || !user.passwordHash) return null;
 
     const isValid = await bcrypt.compare(password, user.passwordHash);
@@ -43,8 +43,8 @@ export class AuthService {
 
     const accessToken = this.jwtService.sign(payload);
     const refreshToken = this.jwtService.sign(payload, {
-      secret: this.config.get('JWT_REFRESH_SECRET') || 'change-me-refresh',
-      expiresIn: this.config.get('JWT_REFRESH_EXPIRES_IN') || '7d',
+      secret: this.config.get("JWT_REFRESH_SECRET") || "change-me-refresh",
+      expiresIn: this.config.get("JWT_REFRESH_EXPIRES_IN") || "7d",
     });
 
     return {
@@ -63,26 +63,26 @@ export class AuthService {
   async refresh(refreshToken: string) {
     try {
       const payload = this.jwtService.verify(refreshToken, {
-        secret: this.config.get('JWT_REFRESH_SECRET') || 'change-me-refresh',
+        secret: this.config.get("JWT_REFRESH_SECRET") || "change-me-refresh",
       });
 
       const user = await this.userRepo.findOne({ where: { id: payload.userId } });
-      if (!user) throw new UnauthorizedException('User not found');
+      if (!user) throw new UnauthorizedException("User not found");
 
       return this.login(user);
     } catch {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw new UnauthorizedException("Invalid refresh token");
     }
   }
 
   async enable2FA(userId: string) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException("User not found");
 
     const secret = otplib.authenticator.generateSecret();
     const otpauth = otplib.authenticator.keyuri(
       user.email,
-      'Breww Clone',
+      "Breww Clone",
       secret,
     );
 
@@ -94,14 +94,14 @@ export class AuthService {
 
   async verify2FA(userId: string, token: string) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user || !user.totpSecret) throw new NotFoundException('2FA not setup');
+    if (!user || !user.totpSecret) throw new NotFoundException("2FA not setup");
 
     const isValid = otplib.authenticator.verify({
       token,
       secret: user.totpSecret,
     });
 
-    if (!isValid) throw new UnauthorizedException('Invalid 2FA token');
+    if (!isValid) throw new UnauthorizedException("Invalid 2FA token");
 
     await this.userRepo.update(user.id, { twoFactorEnabled: true });
     return { success: true };
@@ -116,16 +116,16 @@ export class AuthService {
       secret: user.totpSecret!,
     });
 
-    if (!isValid) throw new UnauthorizedException('Invalid 2FA token');
+    if (!isValid) throw new UnauthorizedException("Invalid 2FA token");
     return true;
   }
 
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
     const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user || !user.passwordHash) throw new NotFoundException('User not found');
+    if (!user || !user.passwordHash) throw new NotFoundException("User not found");
 
     const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!isValid) throw new UnauthorizedException('Current password incorrect');
+    if (!isValid) throw new UnauthorizedException("Current password incorrect");
 
     const newHash = await bcrypt.hash(newPassword, 12);
     await this.userRepo.update(user.id, { passwordHash: newHash });

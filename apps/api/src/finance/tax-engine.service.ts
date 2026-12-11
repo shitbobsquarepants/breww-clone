@@ -1,10 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from "@nestjs/common";
 
 export interface TaxRate {
   jurisdiction: string;
   rate: number;
   name: string;
-  category: 'standard' | 'reduced' | 'super-reduced' | 'zero';
+  category: "standard" | "reduced" | "super-reduced" | "zero";
 }
 
 @Injectable()
@@ -14,37 +14,37 @@ export class TaxEngineService {
   // EU VAT rates by country (simplified)
   private readonly euVatRates: Map<string, TaxRate> = new Map([
     // France
-    ['FR', { jurisdiction: 'France (EU)', rate: 0.2, name: 'TVA Standard', category: 'standard' }],
+    ["FR", { jurisdiction: "France (EU)", rate: 0.2, name: "TVA Standard", category: "standard" }],
     // Germany
-    ['DE', { jurisdiction: 'Germany (EU)', rate: 0.19, name: 'Umsatzsteuer', category: 'standard' }],
+    ["DE", { jurisdiction: "Germany (EU)", rate: 0.19, name: "Umsatzsteuer", category: "standard" }],
     // Italy
-    ['IT', { jurisdiction: 'Italy (EU)', rate: 0.22, name: 'IVA', category: 'standard' }],
+    ["IT", { jurisdiction: "Italy (EU)", rate: 0.22, name: "IVA", category: "standard" }],
     // Spain
-    ['ES', { jurisdiction: 'Spain (EU)', rate: 0.21, name: 'IVA', category: 'standard' }],
+    ["ES", { jurisdiction: "Spain (EU)", rate: 0.21, name: "IVA", category: "standard" }],
     // Belgium
-    ['BE', { jurisdiction: 'Belgium (EU)', rate: 0.21, name: 'BTW', category: 'standard' }],
+    ["BE", { jurisdiction: "Belgium (EU)", rate: 0.21, name: "BTW", category: "standard" }],
     // Netherlands
-    ['NL', { jurisdiction: 'Netherlands (EU)', rate: 0.21, name: 'BTW', category: 'standard' }],
+    ["NL", { jurisdiction: "Netherlands (EU)", rate: 0.21, name: "BTW", category: "standard" }],
     // Poland
-    ['PL', { jurisdiction: 'Poland (EU)', rate: 0.23, name: 'VAT', category: 'standard' }],
+    ["PL", { jurisdiction: "Poland (EU)", rate: 0.23, name: "VAT", category: "standard" }],
     // Sweden
-    ['SE', { jurisdiction: 'Sweden (EU)', rate: 0.25, name: 'MOMS', category: 'standard' }],
+    ["SE", { jurisdiction: "Sweden (EU)", rate: 0.25, name: "MOMS", category: "standard" }],
     // Austria
-    ['AT', { jurisdiction: 'Austria (EU)', rate: 0.2, name: 'USt', category: 'standard' }],
+    ["AT", { jurisdiction: "Austria (EU)", rate: 0.2, name: "USt", category: "standard" }],
     // Portugal
-    ['PT', { jurisdiction: 'Portugal (EU)', rate: 0.23, name: 'IVA', category: 'standard' }],
+    ["PT", { jurisdiction: "Portugal (EU)", rate: 0.23, name: "IVA", category: "standard" }],
   ]);
 
   // French specific VAT rates
   private readonly frenchVatRates: Map<string, TaxRate> = new Map([
     // Standard rate (20%)
-    ['standard', { jurisdiction: 'France', rate: 0.2, name: 'TVA Standard', category: 'standard' }],
+    ["standard", { jurisdiction: "France", rate: 0.2, name: "TVA Standard", category: "standard" }],
     // Reduced rate (10%) - some food items, some beverages
-    ['reduced', { jurisdiction: 'France', rate: 0.1, name: 'TVA Intermédiaire', category: 'reduced' }],
+    ["reduced", { jurisdiction: "France", rate: 0.1, name: "TVA Intermédiaire", category: "reduced" }],
     // Super-reduced rate (5.5%) - most food items, including beer
-    ['super-reduced', { jurisdiction: 'France', rate: 0.055, name: 'TVA Réduite', category: 'super-reduced' }],
+    ["super-reduced", { jurisdiction: "France", rate: 0.055, name: "TVA Réduite", category: "super-reduced" }],
     // Intermediate rate (7%) - some specific items
-    ['intermediate', { jurisdiction: 'France', rate: 0.07, name: 'TVA Intermédiaire', category: 'reduced' }],
+    ["intermediate", { jurisdiction: "France", rate: 0.07, name: "TVA Intermédiaire", category: "reduced" }],
   ]);
 
   /**
@@ -53,7 +53,7 @@ export class TaxEngineService {
    * @param category VAT category (standard, reduced, super-reduced, zero)
    * @returns Tax rate or null if not found
    */
-  getVatRate(countryCode: string, category: 'standard' | 'reduced' | 'super-reduced' | 'zero' = 'standard'): TaxRate | null {
+  getVatRate(countryCode: string, category: "standard" | "reduced" | "super-reduced" | "zero" = "standard"): TaxRate | null {
     if (countryCode === "FR") {
       const fr = this.frenchVatRates.get(category);
       if (fr) return fr;
@@ -76,7 +76,7 @@ export class TaxEngineService {
   calculateVatAmount(
     amount: number,
     countryCode: string,
-    category: 'standard' | 'reduced' | 'super-reduced' | 'zero' = 'standard',
+    category: "standard" | "reduced" | "super-reduced" | "zero" = "standard",
   ): number {
     const rate = this.getVatRate(countryCode, category);
     if (!rate) {
@@ -98,7 +98,7 @@ export class TaxEngineService {
   calculateTotalWithVat(
     amount: number,
     countryCode: string,
-    category: 'standard' | 'reduced' | 'super-reduced' | 'zero' = 'standard',
+    category: "standard" | "reduced" | "super-reduced" | "zero" = "standard",
   ): number {
     const vatAmount = this.calculateVatAmount(amount, countryCode, category);
     const total = Math.round((amount + vatAmount) * 100) / 100;

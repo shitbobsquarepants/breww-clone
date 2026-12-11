@@ -5,30 +5,30 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   BeforeInsert,
-} from 'typeorm';
-import { Tenant as TenantType } from '@breww/shared';
+} from "typeorm";
+import { Tenant as TenantType } from "@breww/shared";
 
-@Entity('tenants')
+@Entity("tenants")
 export class Tenant implements TenantType {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   declare id: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({ type: "varchar", length: 255 })
   declare name: string;
 
-  @Column({ type: 'varchar', length: 100, unique: true })
+  @Column({ type: "varchar", length: 100, unique: true })
   declare slug: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
+  @Column({ type: "varchar", length: 255, nullable: true })
   declare domain: string | null;
 
-  @Column({ type: 'varchar', length: 50, default: 'starter' })
-  declare plan: 'starter' | 'professional' | 'enterprise';
+  @Column({ type: "varchar", length: 50, default: "starter" })
+  declare plan: "starter" | "professional" | "enterprise";
 
-  @Column({ type: 'boolean', default: true })
+  @Column({ type: "boolean", default: true })
   declare isActive: boolean;
 
-  @Column({ type: 'jsonb', default: '{}' })
+  @Column({ type: "jsonb", default: "{}" })
   declare settings: Record<string, unknown>;
 
   @CreateDateColumn()
@@ -42,8 +42,8 @@ export class Tenant implements TenantType {
     if (!this.slug && this.name) {
       this.slug = this.name
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
     }
   }
 }

@@ -1,21 +1,21 @@
-import { IsString, IsOptional, IsEnum, IsUUID, IsNumber } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsUUID, IsNumber } from "class-validator";
 
 export class CreateBatchDto {
   @IsString()
-  name: string = '';
+    name: string = "";
 
   @IsUUID()
-  recipeId: string = '';
+    recipeId: string = "";
 
-  @IsEnum(['planned', 'brewing', 'fermenting', 'packaging', 'packaged', 'archived'])
+  @IsEnum(["planned", "brewing", "fermenting", "packaging", "packaged", "archived"])
   @IsOptional()
-  status?: 'planned' | 'brewing' | 'fermenting' | 'packaging' | 'packaged' | 'archived';
+    status?: "planned" | "brewing" | "fermenting" | "packaging" | "packaged" | "archived";
 
   @IsNumber()
   @IsOptional()
-  plannedVolume?: number | null;
+    plannedVolume?: number | null;
 
   @IsString()
   @IsOptional()
-  plannedVolumeUnit?: string | null;
+    plannedVolumeUnit?: string | null;
 }

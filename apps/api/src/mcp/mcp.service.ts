@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable } from "@nestjs/common";
 
 @Injectable()
 export class McpService {
@@ -9,30 +9,30 @@ export class McpService {
   generateQuery(prompt: string): any {
     const lower = prompt.toLowerCase();
 
-    if (lower.includes('recipe')) {
+    if (lower.includes("recipe")) {
       return {
-        resource: 'recipes',
+        resource: "recipes",
         filters: {},
         pagination: { page: 1, limit: 10 },
       };
     }
-    if (lower.includes('batch')) {
+    if (lower.includes("batch")) {
       return {
-        resource: 'batches',
+        resource: "batches",
         filters: {},
         pagination: { page: 1, limit: 10 },
       };
     }
-    if (lower.includes('container')) {
+    if (lower.includes("container")) {
       return {
-        resource: 'containers',
+        resource: "containers",
         filters: {},
         pagination: { page: 1, limit: 10 },
       };
     }
-    if (lower.includes('customer')) {
+    if (lower.includes("customer")) {
       return {
-        resource: 'customers',
+        resource: "customers",
         filters: {},
         pagination: { page: 1, limit: 10 },
       };
@@ -40,7 +40,7 @@ export class McpService {
 
     // Default fallback – return a generic recipe list query
     return {
-      resource: 'recipes',
+      resource: "recipes",
       filters: {},
       pagination: { page: 1, limit: 10 },
     };

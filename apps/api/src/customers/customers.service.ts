@@ -2,11 +2,11 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
-} from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, QueryFailedError } from 'typeorm';
-import { Customer } from './customer.entity';
-import { TenantUser } from '../tenants/tenant-user.entity';
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository, DataSource, QueryFailedError } from "typeorm";
+import { Customer } from "./customer.entity";
+import { TenantUser } from "../tenants/tenant-user.entity";
 
 @Injectable()
 export class CustomersService {
@@ -19,7 +19,7 @@ export class CustomersService {
   async findAll(tenantId: string) {
     return this.customerRepo.find({
       where: { tenantId, isActive: true },
-      order: { name: 'ASC' },
+      order: { name: "ASC" },
     });
   }
 
@@ -27,7 +27,7 @@ export class CustomersService {
     const customer = await this.customerRepo.findOne({
       where: { id, tenantId },
     });
-    if (!customer) throw new NotFoundException('Customer not found');
+    if (!customer) throw new NotFoundException("Customer not found");
     return customer;
   }
 
@@ -53,7 +53,7 @@ export class CustomersService {
         const parent = await manager.getRepository(Customer).findOne({
           where: { id: data.parentCustomerId, tenantId: data.tenantId },
         });
-        if (!parent) throw new NotFoundException('Parent customer not found');
+        if (!parent) throw new NotFoundException("Parent customer not found");
       });
     }
 

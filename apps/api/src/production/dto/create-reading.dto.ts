@@ -1,35 +1,35 @@
-import { IsString, IsNumber, IsOptional, IsIn } from 'class-validator';
+import { IsString, IsNumber, IsOptional, IsIn } from "class-validator";
 
 export class CreateReadingDto {
-  @IsIn(['density', 'ph', 'temperature', 'pressure', 'adjonctions', 'dry_hop', 'diacetyle'])
-  type: 'density' | 'ph' | 'temperature' | 'pressure' | 'adjonctions' | 'dry_hop' | 'diacetyle' = 'density';
+  @IsIn(["density", "ph", "temperature", "pressure", "adjonctions", "dry_hop", "diacetyle"])
+    type: "density" | "ph" | "temperature" | "pressure" | "adjonctions" | "dry_hop" | "diacetyle" = "density";
 
   @IsNumber()
-  value: number = 0;
+    value: number = 0;
 
   @IsString()
-  unit: string = '';
+    unit: string = "";
 
   @IsString()
-  takenBy: string = '';
-
-  @IsString()
-  @IsOptional()
-  notes?: string | null = null;
+    takenBy: string = "";
 
   @IsString()
   @IsOptional()
-  pressure?: string = '';
+    notes?: string | null = null;
 
   @IsString()
   @IsOptional()
-  adjonctions?: string = '';
+    pressure?: string = "";
 
   @IsString()
   @IsOptional()
-  dry_hop?: string = '';
+    adjonctions?: string = "";
 
   @IsString()
   @IsOptional()
-  diacetyle?: string = '';
+    dry_hop?: string = "";
+
+  @IsString()
+  @IsOptional()
+    diacetyle?: string = "";
 }

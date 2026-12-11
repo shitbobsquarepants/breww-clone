@@ -1,5 +1,5 @@
-import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { AuthContext } from '@breww/shared';
+import { createParamDecorator, ExecutionContext } from "@nestjs/common";
+import { AuthContext } from "@breww/shared";
 
 export const Tenant = createParamDecorator(
   (data: unknown, ctx: ExecutionContext): string => {

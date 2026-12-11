@@ -1,8 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
-import { Recipe, RecipeVersion } from './recipe.entity';
-import { convertUoM } from '@breww/shared';
+import { Injectable, BadRequestException, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository, DataSource } from "typeorm";
+import { Recipe, RecipeVersion } from "./recipe.entity";
+import { convertUoM } from "@breww/shared";
 
 @Injectable()
 export class BeerXMLService {
@@ -15,7 +15,7 @@ export class BeerXMLService {
   // Get recipe by ID with tenant filtering
   async getRecipeById(id: string, tenantId: string) {
     const recipe = await this.recipeRepo.findOne({ where: { id, tenantId } });
-    if (!recipe) throw new NotFoundException('Recette non trouvée');
+    if (!recipe) throw new NotFoundException("Recette non trouvée");
     return recipe;
   }
 
@@ -28,22 +28,22 @@ export class BeerXMLService {
   parseBeerXML(input: string | any): any {
     // Handle string input - try to parse as XML manually
     // For now, assume input is already a parsed object (from JSON)
-    if (typeof input === 'string') {
+    if (typeof input === "string") {
       try {
         return JSON.parse(input);
       } catch {
-        throw new BadRequestException('Impossible de parser le fichier BeerXML');
+        throw new BadRequestException("Impossible de parser le fichier BeerXML");
       }
     }
     return input;
   }
 
   async exportRecipe(recipeId: string, tenantId: string) {
-    const recipe = await this.recipeRepo.findOne({ where: { id: recipeId, tenantId }, relations: ['versions'] });
-    if (!recipe) throw new NotFoundException('Recette non trouvée');
+    const recipe = await this.recipeRepo.findOne({ where: { id: recipeId, tenantId }, relations: ["versions"] });
+    if (!recipe) throw new NotFoundException("Recette non trouvée");
 
     const version = recipe.versions[recipe.versions.length - 1];
-    if (!version) throw new NotFoundException('Aucune version de recette');
+    if (!version) throw new NotFoundException("Aucune version de recette");
 
     // Map recipe to BeerXML format
     const beerXML = {
@@ -58,7 +58,7 @@ export class BeerXMLService {
           materialName: ing.materialName,
           quantity: ing.quantity,
           unit: ing.unit,
-          stage: ing.stage || 'general',
+          stage: ing.stage || "general",
           timing: ing.timing || 0,
         })) || [],
         specifications: version.specifications || {},
@@ -73,13 +73,13 @@ export class BeerXMLService {
   async importRecipe(beerXMLData: any, createdBy: string, tenantId: string) {
     // Parse input if it's a string
     let data = beerXMLData;
-    if (typeof beerXMLData === 'string') {
+    if (typeof beerXMLData === "string") {
       data = this.parseBeerXML(beerXMLData);
     }
 
     // Validate BeerXML structure
     if (!data?.recipe) {
-      throw new BadRequestException('Format BeerXML invalide : champ "recipe" manquant');
+      throw new BadRequestException("Format BeerXML invalide : champ \"recipe\" manquant");
     }
 
     const recipeData = data.recipe;
@@ -94,11 +94,11 @@ export class BeerXMLService {
 
     // Transform BeerXML to internal recipe format
     const ingredients = recipeData.ingredients?.map((ing: any) => ({
-      materialId: ing.materialId || '',
-      materialName: ing.materialName || recipeData.name || 'Unknown',
+      materialId: ing.materialId || "",
+      materialName: ing.materialName || recipeData.name || "Unknown",
       quantity: ing.quantity || 0,
-      unit: ing.unit || 'L',
-      stage: ing.stage || 'general',
+      unit: ing.unit || "L",
+      stage: ing.stage || "general",
       timing: ing.timing || 0,
     })) || [];
 
@@ -110,7 +110,7 @@ export class BeerXMLService {
       name: recipeData.name,
       slug: recipeData.slug,
       description: recipeData.description,
-      status: recipeData.status || 'draft',
+      status: recipeData.status || "draft",
       version: 1,
       ingredients,
       specifications,
@@ -139,7 +139,7 @@ export class BeerXMLService {
     return {
       recipe: savedRecipe,
       version,
-      message: 'Recette importée avec succès depuis BeerXML',
+      message: "Recette importée avec succès depuis BeerXML",
     };
   }
 
@@ -148,25 +148,25 @@ export class BeerXMLService {
 
     // Handle string input
     let data = beerXMLData;
-    if (typeof beerXMLData === 'string') {
+    if (typeof beerXMLData === "string") {
       try {
         data = JSON.parse(beerXMLData);
       } catch {
-        errors.push('Impossible de parser le fichier BeerXML');
+        errors.push("Impossible de parser le fichier BeerXML");
         return { valid: false, errors };
       }
     }
 
     if (!data?.recipe) {
-      errors.push('Champ "recipe" requis manquant');
+      errors.push("Champ \"recipe\" requis manquant");
       return { valid: false, errors };
     }
 
     const r = data.recipe;
-    if (!r.name) errors.push('Champ "name" requis');
-    if (!r.slug) errors.push('Champ "slug" requis');
-    if (!r.ingredients || !Array.isArray(r.ingredients)) errors.push('Champ "ingredients" requis et doit être un tableau');
-    if (r.ingredients && r.ingredients.length === 0) errors.push('Au moins un ingrédient requis');
+    if (!r.name) errors.push("Champ \"name\" requis");
+    if (!r.slug) errors.push("Champ \"slug\" requis");
+    if (!r.ingredients || !Array.isArray(r.ingredients)) errors.push("Champ \"ingredients\" requis et doit être un tableau");
+    if (r.ingredients && r.ingredients.length === 0) errors.push("Au moins un ingrédient requis");
 
     // Validate each ingredient
     if (r.ingredients) {

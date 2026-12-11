@@ -65,7 +65,7 @@ export default function Dashboard() {
                   <td>{l.costPerUnit != null ? eur(l.costPerUnit) : '-'}</td>
                 </tr>
               ))}
-              {lots && lots.lots.length === 0 && (
+              {((lots ? (Array.isArray(lots) ? lots : lots.lots) : [])).length === 0 && (
                 <tr><td colSpan={4} className="py-4 text-gray-500">Aucun lot enregistré.</td></tr>
               )}
             </tbody>

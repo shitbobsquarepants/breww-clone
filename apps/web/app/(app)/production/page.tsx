@@ -94,15 +94,22 @@ function Production() {
       ['Cuve de brassage', 'brew_kettle', 1000], ['FV1', 'fermenter', 1000], ['FV2', 'fermenter', 1000],
       ['FV3', 'fermenter', 2000], ['BT1', 'brite_tank', 1000], ['BT2', 'brite_tank', 1000],
     ];
+    let success = 0;
     for (const [name, type, capacity] of defs) {
-      await fetch(`${API}/production/vessels`, { method: 'POST', headers: headers(), body: JSON.stringify({ name, type, capacity, capacityUnit: 'L' }) });
+      const res = await fetch(`${API}/production/vessels`, { method: 'POST', headers: headers(), body: JSON.stringify({ name, type, capacity, capacityUnit: 'L' }) });
+      if (res.ok) success++;
     }
-    load();
+    if (success === defs.length) {
+      setError('');
+      load();
+    } else {
+      setError(`Échec du seeding : ${success}/${defs.length} cuves créées. Vérifiez que vous êtes connecté (token JWT manquant ou expiré).`);
+    }
   }
 
   const [target, setTarget] = useState<Record<string, string>>({});
-  const freeFv = vessels.filter((v) => v.type === 'fermenter' && v.status === 'available');
-  const batchOf = (v: Vessel) => batches.find((b) => b.vesselId === v.id && b.status !== 'packaged' && b.status !== 'archived');
+  const freeFv = Array.isArray(vessels) ? vessels.filter((v) => v.type === 'fermenter' && v.status === 'available') : [];
+  const batchOf = (v: Vessel) => (Array.isArray(batches) ? batches : []).find((b) => b.vesselId === v.id && b.status !== 'packaged' && b.status !== 'archived');
 
   async function ferment(id: string) {
     const vesselId = target[id] || freeFv[0]?.id;
@@ -119,8 +126,8 @@ function Production() {
   const [transferVesselId, setTransferVesselId] = useState<string>('');
   const [transferError, setTransferError] = useState('');
 
-  const transferableBatches = batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting');
-  const eligibleTargetVessels = vessels.filter((v) => v.status === 'available');
+  const transferableBatches = Array.isArray(batches) ? batches.filter((b) => b.status === 'brewing' || b.status === 'fermenting') : [];
+  const eligibleTargetVessels = Array.isArray(vessels) ? vessels.filter((v) => v.status === 'available') : [];
 
   async function doTransfer() {
     if (!transferBatchId || !transferVesselId) { setTransferError('Sélectionnez un brassin et une cuve cible'); return; }
@@ -142,7 +149,7 @@ function Production() {
   const [packageActualVolume, setPackageActualVolume] = useState('');
   const [packageError, setPackageError] = useState('');
 
-  const fermentingBatches = batches.filter((b) => b.status === 'fermenting');
+  const fermentingBatches = Array.isArray(batches) ? batches.filter((b) => b.status === 'fermenting') : [];
 
   async function doPackage() {
     if (!packageBatchId) { setPackageError('Sélectionnez un brassin'); return; }
@@ -180,7 +187,7 @@ function Production() {
     load();
   }
 
-  const shown = batches.filter((b) => filter === 'all' || b.status === filter);
+  const shown = Array.isArray(batches) ? batches.filter((b) => filter === 'all' || b.status === filter) : [];
 
   return (
     <main className="p-8 text-denim">
@@ -205,10 +212,10 @@ function Production() {
           <section className="bg-white rounded-xl shadow p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold">Visualisation des cuves</h2>
-              {vessels.length === 0 && <button onClick={seedVessels} className="bg-denim text-white rounded px-3 py-1 text-sm">Ajouter des cuves de démo</button>}
+              {!Array.isArray(vessels) || vessels.length === 0 ? <button onClick={seedVessels} className="bg-denim text-white rounded px-3 py-1 text-sm">Ajouter des cuves de démo</button> : null}
             </div>
             {GROUPS.map(([title, types]) => {
-              const list = vessels.filter((v) => types.includes(v.type));
+              const list = Array.isArray(vessels) ? vessels.filter((v) => types.includes(v.type)) : [];
               return (
                 <div key={title} className="mb-6">
                   <h3 className="text-sm font-medium text-gray-500 mb-2">{title}</h3>
@@ -239,7 +246,7 @@ function Production() {
 
           <section className="bg-white rounded-xl shadow p-6">
             <h2 className="text-lg font-semibold mb-4">Brassins en cours</h2>
-            {batches.filter((b) => b.status !== 'archived' && b.status !== 'packaged').map((b) => {
+            {(Array.isArray(batches) ? batches : []).filter((b) => b.status !== 'archived' && b.status !== 'packaged').map((b) => {
               const [label, cls, next] = BATCH_STATUS[b.status] ?? [b.status, 'bg-gray-400', '—'];
               return (
                 <div key={b.id} className="flex items-center justify-between border-b last:border-0 py-3">
@@ -260,7 +267,7 @@ function Production() {
                 </div>
               );
             })}
-            {batches.length === 0 && <p className="text-sm text-gray-400">Aucun brassin. Crée-en un depuis « Brassins ».</p>}
+            {!Array.isArray(batches) || batches.length === 0 ? <p className="text-sm text-gray-400">Aucun brassin. Crée-en un depuis « Brassins ».</p> : null}
           </section>
         </div>
       )}
@@ -332,7 +339,7 @@ function Production() {
               ) : (
                 <div className="space-y-2">
                   {eligibleTargetVessels.map((v) => {
-                    const b = batches.find((bb) => bb.vesselId === v.id);
+                    const b = (Array.isArray(batches) ? batches : []).find((bb) => bb.vesselId === v.id);
                     return (
                       <button key={v.id} onClick={() => setTransferVesselId(v.id)}
                         className={`w-full text-left rounded px-3 py-2 border ${transferVesselId === v.id ? 'bg-denim/10 border-denim' : 'border-gray-200 hover:bg-gray-100'}`}>
@@ -419,7 +426,7 @@ function Production() {
             <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
               <h3 className="text-sm font-semibold mb-3">Grille des cuves</h3>
               <div className="space-y-2">
-                {vessels.map((v) => {
+                {(Array.isArray(vessels) ? vessels : []).map((v) => {
                   const [label, cls] = VESSEL_STATUS[v.status] ?? [v.status, 'bg-gray-400'];
                   const b = batchOf(v);
                   return (
@@ -436,7 +443,7 @@ function Production() {
                     </button>
                   );
                 })}
-                {vessels.length === 0 && <p className="text-xs text-gray-500">Aucune cuve.</p>}
+                {!Array.isArray(vessels) || vessels.length === 0 ? <p className="text-xs text-gray-500">Aucune cuve.</p> : null}
               </div>
             </div>
 
@@ -446,7 +453,7 @@ function Production() {
                 <>
                   <div className="mb-3">
                     <label className="block text-xs font-medium text-gray-700 mb-1">Cuve sélectionnée</label>
-                    <div className="text-sm font-medium">{vessels.find((v) => v.id === cipVesselId)?.name}</div>
+                    <div className="text-sm font-medium">{(Array.isArray(vessels) ? vessels : []).find((v) => v.id === cipVesselId)?.name}</div>
                   </div>
                   <div className="mb-3">
                     <label className="block text-xs font-medium text-gray-700 mb-1">Nouveau statut</label>
@@ -463,7 +470,7 @@ function Production() {
                         );
                       })}
                     </div>
-                    {vessels.some((v) => v.id === cipVesselId && v.status === 'occupied') && (
+                    {!Array.isArray(vessels) || !(Array.isArray(vessels) ? vessels : []).some((v) => v.id === cipVesselId && v.status === 'occupied') ? null : (
                       <p className="mt-2 text-xs text-orange-600">Cette cuve est occupée par un brassin actif. Seul le passage en « Libre » est autorisé.</p>
                     )}
                   </div>

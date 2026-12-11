@@ -6,15 +6,15 @@ import {
   Param,
   UseGuards,
   Query,
-} from '@nestjs/common';
-import { ContainerService } from './container.service';
-import { AuthGuard } from '../common/guards/auth.guard';
-import { Roles } from '../common/decorators/roles.decorator';
-import { Tenant } from '../common/decorators/tenant.decorator';
-import { TenantRole } from '@breww/shared';
-import { Container } from './container.entity';
+} from "@nestjs/common";
+import { ContainerService } from "./container.service";
+import { AuthGuard } from "../common/guards/auth.guard";
+import { Roles } from "../common/decorators/roles.decorator";
+import { Tenant } from "../common/decorators/tenant.decorator";
+import { TenantRole } from "@breww/shared";
+import { Container } from "./container.entity";
 
-@Controller('containers')
+@Controller("containers")
 @UseGuards(AuthGuard)
 export class ContainerController {
   constructor(private containerService: ContainerService) {}
@@ -23,15 +23,15 @@ export class ContainerController {
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async findAll(
     @Tenant() tenantId: string,
-    @Query('status') status?: string,
+    @Query("status") status?: string,
   ) {
     return this.containerService.findAll(tenantId, status);
   }
 
-  @Get(':id')
+  @Get(":id")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async findOne(
-    @Param('id') id: string,
+    @Param("id") id: string,
     @Tenant() tenantId: string,
   ) {
     return this.containerService.findOne(id, tenantId);
@@ -43,7 +43,7 @@ export class ContainerController {
     @Tenant() tenantId: string,
     @Body() data: {
       name: string;
-      type: 'keg' | 'cask' | 'keg-standard' | 'cask-standard' | 'custom';
+      type: "keg" | "cask" | "keg-standard" | "cask-standard" | "custom";
       capacity: number;
       capacityUnit: string;
     },
@@ -51,20 +51,20 @@ export class ContainerController {
     return this.containerService.create(tenantId, data);
   }
 
-  @Post(':id/scan')
+  @Post(":id/scan")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async scan(
-    @Param('id') id: string,
+    @Param("id") id: string,
     @Tenant() tenantId: string,
     @Body() body: { notes?: string },
   ) {
     return this.containerService.scanContainer(id, tenantId, body.notes);
   }
 
-  @Post(':id/status')
+  @Post(":id/status")
   @Roles(TenantRole.OWNER, TenantRole.BREWER)
   async changeStatus(
-    @Param('id') id: string,
+    @Param("id") id: string,
     @Tenant() tenantId: string,
     @Body() body: { status: string },
   ) {

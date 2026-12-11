@@ -1,19 +1,19 @@
-import { IsString, IsOptional, IsEnum, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsEnum, IsArray } from "class-validator";
 
 export class CreateRecipeDto {
   @IsString()
-  name: string = '';
+    name: string = "";
 
   @IsString()
-  slug: string = '';
+    slug: string = "";
 
-  @IsEnum(['draft', 'active', 'obsolete', 'archived'])
+  @IsEnum(["draft", "active", "obsolete", "archived"])
   @IsOptional()
-  status?: 'draft' | 'active' | 'obsolete' | 'archived';
+    status?: "draft" | "active" | "obsolete" | "archived";
 
   @IsArray()
-  ingredients?: any[];
+    ingredients?: any[];
 
   @IsArray()
-  steps?: any[];
+    steps?: any[];
 }
